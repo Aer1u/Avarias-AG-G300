@@ -40,7 +40,9 @@ import {
   validateSystemRecordsChange,
   syncSupabaseUniversalBalances,
   getSystemBalanceSnapshot,
+  fetchAllSystemRecordsFromSupabase,
 } from "./systemBalanceService"
+import { hydrateSystemItemsFromSupabase } from "@/lib/workspaceItemsSync"
 import { toWorkspaceUuid } from "./useSystemStore"
 import { supabase } from "@/lib/supabase"
 import type { BusinessSystem, SystemStockRecord } from "./types"
@@ -96,18 +98,18 @@ const ProductAutocompleteCell = React.memo(function ProductAutocompleteCell({
   description: string
   onCommit: (sku: string, description: string) => void
 }) {
+  const [prevSku, setPrevSku] = useState(sku)
   const [val, setVal] = useState(sku)
+  if (sku !== prevSku) {
+    setPrevSku(sku)
+    setVal(sku)
+  }
   const [isOpen, setIsOpen] = useState(false)
   const [results, setResults] = useState<BaseCodigoItem[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(0)
   const timerRef = useRef<NodeJS.Timeout | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-
-  // Sincroniza se o SKU mudar externamente (ex: importação de planilha)
-  useEffect(() => {
-    setVal(sku)
-  }, [sku])
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -283,7 +285,7 @@ const RegistroRow = React.memo(function RegistroRow({
   onOpenObs,
 }: {
   row: SystemStockRecord
-  onUpdateField: (id: string, field: keyof SystemStockRecord, value: any) => void
+  onUpdateField: (id: string, field: keyof SystemStockRecord, value: unknown) => void
   onCommitProduct: (id: string, sku: string, description: string) => void
   onRemove: (id: string) => void
   onOpenObs: (id: string, value: string) => void
@@ -458,7 +460,6 @@ export default function SystemRecordsModal({
   isOpen,
   onClose,
   system,
-  allObjects = [],
 }: SystemRecordsModalProps) {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -470,6 +471,7 @@ export default function SystemRecordsModal({
     type: "info",
   })
   const [obsModalTarget, setObsModalTarget] = useState<{ id: string; value: string } | null>(null)
+  const persistedSkuByRowIdRef = useRef<Map<string, string>>(new Map())
 
   // Modal de Importação de Recebimentos
   const [isImportModalOpen, setIsImportModalOpen] = useState(false)
@@ -525,63 +527,17 @@ export default function SystemRecordsModal({
     setTimeout(() => setToast((prev) => ({ ...prev, show: false })), 4000)
   }, [])
 
-  // ── Carregar Registros (isolado por system_id em universal_records) ──
+  // ── Carregar Registros (isolado por system_id em universal_records, com paginação completa) ──
   const fetchRegistros = useCallback(async () => {
     setLoading(true)
     try {
+      await hydrateSystemItemsFromSupabase(system)
       if (UUID_REGEX.test(system.id)) {
-        const { data: dbRows, error } = await supabase
-          .from("universal_records")
-          .select("*")
-          .eq("system_id", system.id)
-          .order("created_at", { ascending: false })
-          .limit(300)
-
-        if (!error && Array.isArray(dbRows)) {
-          const mapped: SystemStockRecord[] = dbRows.map((row: any) => {
-            const meta = row.metadata && typeof row.metadata === "object" ? row.metadata : {}
-            const isEntrada = row.record_type === "entrada"
-            const entVal =
-              meta.entrada !== undefined
-                ? meta.entrada
-                : isEntrada
-                ? Number(row.quantity)
-                : null
-            const saiVal =
-              meta.saida !== undefined
-                ? meta.saida
-                : !isEntrada
-                ? Number(row.quantity)
-                : null
-            const dateStr =
-              meta.data ||
-              (typeof row.created_at === "string" ? row.created_at.slice(0, 10) : "")
-
-            return {
-              id: String(row.id),
-              systemId: system.id,
-              sku: row.resource_id || "",
-              description: meta.description || row.resource_id || "",
-              quantity: Number(row.quantity) || 0,
-              data: dateStr,
-              entrada: entVal !== null && entVal !== undefined ? Number(entVal) : null,
-              saida: saiVal !== null && saiVal !== undefined ? Number(saiVal) : null,
-              tipo_avaria: meta.tipo_avaria || "Sem Avaria",
-              turno: meta.turno !== undefined && meta.turno !== null ? Number(meta.turno) : 1,
-              origem: meta.origem || "Recebimento",
-              transportadora: meta.transportadora || "",
-              nota_fiscal: meta.nota_fiscal ?? row.document_ref ?? null,
-              placa: meta.placa || "",
-              lacre: meta.lacre || "",
-              observacao: meta.observacao ?? row.justification ?? "",
-              positionLabel: meta.positionLabel || system.originStorageLabel || "CHÃO",
-              positionObjectId: row.storage_object_id || system.originStorageId,
-              registeredBy: row.responsible || undefined,
-              registeredAt: row.created_at || new Date().toISOString(),
-              isNew: false,
-              isDirty: false,
-            }
-          })
+        const mapped = await fetchAllSystemRecordsFromSupabase(system)
+        if (mapped !== null) {
+          persistedSkuByRowIdRef.current = new Map(
+            mapped.map((r) => [r.id, r.sku])
+          )
           setRegistros(mapped)
           systemDataService.replaceRecordsForSystem(system.id, mapped)
           syncOriginWithSystemBalance(system, mapped)
@@ -591,11 +547,13 @@ export default function SystemRecordsModal({
 
       // Fallback ao cache local isolado por system.id
       const all = systemDataService.getRecordsBySystem(system.id)
+      persistedSkuByRowIdRef.current = new Map(all.map((r) => [r.id, r.sku]))
       setRegistros(all)
       syncOriginWithSystemBalance(system, all)
     } catch (e) {
       console.error("Erro ao ler registros do sistema:", e)
       const all = systemDataService.getRecordsBySystem(system.id)
+      persistedSkuByRowIdRef.current = new Map(all.map((r) => [r.id, r.sku]))
       setRegistros(all)
       syncOriginWithSystemBalance(system, all)
     } finally {
@@ -604,8 +562,13 @@ export default function SystemRecordsModal({
   }, [system])
 
   useEffect(() => {
-    if (isOpen) {
-      fetchRegistros()
+    if (!isOpen) return
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) void fetchRegistros()
+    })
+    return () => {
+      active = false
     }
   }, [isOpen, fetchRegistros])
 
@@ -635,33 +598,39 @@ export default function SystemRecordsModal({
     setRegistros((prev) => [newRecord, ...prev])
   }, [system.id, system.originStorageLabel])
 
-  const removeRow = useCallback((id: string) => {
+  const removeRow = useCallback(async (id: string) => {
     const target = registros.find((r) => r.id === id)
     if (!target) return
 
     const remaining = registros.filter((r) => r.id !== id)
     if (!target.isNew) {
+      const origSku = persistedSkuByRowIdRef.current.get(id)
+      const checkSkus = [target.sku, origSku].filter((s): s is string => Boolean(s))
       const check = validateSystemRecordsChange(
         system,
         remaining.filter((r) => !r.isNew),
-        target.sku ? [target.sku] : undefined
+        checkSkus.length > 0 ? checkSkus : undefined
       )
       if (!check.ok) {
         showToast(check.errorMessage, "error")
         return
       }
 
-      systemDataService.deleteRecord(id)
       if (UUID_REGEX.test(id) && UUID_REGEX.test(system.id)) {
-        supabase
+        const { error } = await supabase
           .from("universal_records")
           .delete()
           .eq("id", id)
           .eq("system_id", system.id)
-          .then(({ error }) => {
-            if (error) console.error("Erro ao remover registro:", error)
-          })
+        if (error) {
+          console.error("Erro ao remover registro:", error)
+          showToast(`Não foi possível excluir no servidor: ${error.message}`, "error")
+          return
+        }
       }
+
+      persistedSkuByRowIdRef.current.delete(id)
+      systemDataService.deleteRecord(id)
       syncOriginWithSystemBalance(system, remaining.filter((r) => !r.isNew))
       syncSupabaseUniversalBalances(system).catch(() => {})
     }
@@ -670,7 +639,7 @@ export default function SystemRecordsModal({
     showToast("Registro removido e saldo da origem atualizado.", "info")
   }, [registros, showToast, system])
 
-  const updateRowField = useCallback((id: string, field: keyof SystemStockRecord, value: any) => {
+  const updateRowField = useCallback((id: string, field: keyof SystemStockRecord, value: unknown) => {
     setRegistros((prev) =>
       prev.map((r) => {
         if (r.id !== id) return r
@@ -678,17 +647,17 @@ export default function SystemRecordsModal({
         let finalValue = value
 
         if (field === "entrada" || field === "saida") {
-          if (value === "" || value === null) {
+          if (value === "" || value === null || value === undefined) {
             finalValue = null
           } else {
-            const parsed = parseInt(value.toString().replace(/[^0-9]/g, ""), 10)
+            const parsed = parseInt(String(value).replace(/[^0-9]/g, ""), 10)
             finalValue = isNaN(parsed) ? null : parsed
           }
         }
 
         const nextRow: SystemStockRecord = {
           ...r,
-          [field]: finalValue,
+          [field]: finalValue as never,
           isDirty: true,
         }
 
@@ -752,11 +721,19 @@ export default function SystemRecordsModal({
     }
 
     // Validação de conservação:
-    // Saída só pode ocorrer se houver saldo no Objeto Origem (Chão)
+    // Saída e troca de SKU só podem ocorrer preservando o saldo alocado nas posições
+    const affectedSkus = Array.from(
+      new Set(
+        rowsToSave.flatMap((r) => {
+          const origSku = persistedSkuByRowIdRef.current.get(r.id)
+          return origSku ? [r.sku, origSku] : [r.sku]
+        })
+      )
+    )
     const balanceCheck = validateSystemRecordsChange(
       system,
       registros,
-      rowsToSave.map((r) => r.sku)
+      affectedSkus
     )
     if (!balanceCheck.ok) {
       showToast(balanceCheck.errorMessage, "error")
@@ -846,6 +823,9 @@ export default function SystemRecordsModal({
 
       const nextRegistros = registros.map((r) => savedByOrigId.get(r.id) || r)
       const persistedRegistros = nextRegistros.filter((r) => !r.isNew)
+      persistedSkuByRowIdRef.current = new Map(
+        persistedRegistros.map((r) => [r.id, r.sku])
+      )
       setRegistros(nextRegistros)
       systemDataService.replaceRecordsForSystem(system.id, persistedRegistros)
 
@@ -854,9 +834,10 @@ export default function SystemRecordsModal({
       syncSupabaseUniversalBalances(system).catch(() => {})
 
       showToast(`✅ ${rowsToSave.length} registro(s) salvo(s) e saldo na origem atualizado!`, "success")
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Erro ao salvar:", err)
-      showToast(`Erro ao salvar registros: ${err.message || "Falha"}`, "error")
+      const msg = err instanceof Error ? err.message : "Falha ao salvar"
+      showToast(`Erro ao salvar registros: ${msg}`, "error")
     } finally {
       setSaving(false)
     }
@@ -1032,14 +1013,14 @@ export default function SystemRecordsModal({
         const bstr = evt.target?.result
         const wb = XLSX.read(bstr, { type: "binary" })
         const ws = wb.Sheets[wb.SheetNames[0]]
-        const data: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1 })
+        const data: unknown[][] = XLSX.utils.sheet_to_json(ws, { header: 1 })
 
         if (!data || data.length < 2) {
           showToast("A planilha parece estar vazia ou sem cabeçalho.", "error")
           return
         }
 
-        const headers = (data[0] || []).map((h: any) =>
+        const headers = (data[0] || []).map((h: unknown) =>
           String(h || "")
             .toLowerCase()
             .normalize("NFD")

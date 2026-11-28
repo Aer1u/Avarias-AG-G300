@@ -37,6 +37,7 @@ import {
   isDevolucao,
 } from "@/lib/mapeamentoUtils"
 import { MapeamentoItemModal } from "../mapeamentos/MapeamentoItemModal"
+import SystemPositionMoveModal, { type MoveTargetPayload } from "../Systems/SystemPositionMoveModal"
 import type { BusinessSystem } from "../Systems/types"
 import type { MapObject } from "../MapLibrary/types"
 import {
@@ -45,7 +46,6 @@ import {
   getSystemBalanceSnapshot,
   getAvailableStocksFromOrigin,
   applyNonOriginPositionChange,
-  moveSkuBetweenSystemPositions,
   syncSupabaseUniversalBalances,
 } from "../Systems/systemBalanceService"
 import {
@@ -106,12 +106,9 @@ export default function CompartmentRelationView({
   // Modais de Item / Dividir / Juntar / Excluir / Transferência Drag-and-Drop / Mover para Posição
   const [isItemModalOpen, setIsItemModalOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<MapeamentoItem | null>(null)
+  const [editingGroupItems, setEditingGroupItems] = useState<MapeamentoItem[] | null>(null)
 
-  const [moveTargetItem, setMoveTargetItem] = useState<MapeamentoItem | null>(null)
-  const [moveDestObjectId, setMoveDestObjectId] = useState<string>("")
-  const [moveQty, setMoveQty] = useState<string>("")
-  const [moveLevel, setMoveLevel] = useState<number>(1)
-  const [moveDepth, setMoveDepth] = useState<number>(1)
+  const [moveTarget, setMoveTarget] = useState<MoveTargetPayload | null>(null)
 
   const [draggedItem, setDraggedItem] = useState<MapeamentoItem | null>(null)
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null)
@@ -203,24 +200,13 @@ export default function CompartmentRelationView({
     return getAvailableStocksFromOrigin(system)
   }, [system, isOpenSys, isNonOriginSystemParticipant, itemsVersion])
 
-  const destinationPositions = useMemo(() => {
-    if (!system || !objectId) return []
+  const hasMoveDestinations = useMemo(() => {
+    if (!system || !objectId) return false
     const participants = system.participants || []
-    return participants
-      .filter((p) => p.storageObjectId !== objectId)
-      .map((p) => {
-        const obj = allObjects.find((o) => o.id === p.storageObjectId)
-        const isComp = obj?.type === "compartment" || p.storageType === "compartment"
-        return {
-          id: p.storageObjectId,
-          label: obj?.label || p.storageObjectLabel || p.storageObjectId,
-          isCompartment: isComp,
-          levels: isComp ? 0 : Number(obj?.props?.levels) || 4,
-          depth: isComp ? 0 : Number(obj?.props?.depth) || 4,
-          role: p.role,
-        }
-      })
-  }, [system, objectId, allObjects])
+    if (participants.some((p) => p.storageObjectId !== objectId)) return true
+    if (originObjectId && originObjectId !== objectId) return true
+    return false
+  }, [system, objectId, originObjectId])
 
   const commitItemsForChannel = useCallback(
     (nextChannelItems: MapeamentoItem[]): boolean => {
@@ -367,12 +353,16 @@ export default function CompartmentRelationView({
       nivel: 0,
       profundidade: 0,
     }))
-    const replacedIds = new Set(formatted.map((it) => it.id))
+    const replacedIds = new Set<string>([
+      ...formatted.map((it) => it.id),
+      ...(editingGroupItems ? editingGroupItems.map((it) => it.id) : []),
+    ])
     const remaining = items.filter((it) => !replacedIds.has(it.id))
     const ok = commitItemsForChannel([...remaining, ...formatted])
     if (ok) {
       setIsItemModalOpen(false)
       setEditingItem(null)
+      setEditingGroupItems(null)
     }
     return ok
   }
@@ -495,7 +485,8 @@ export default function CompartmentRelationView({
       ]
     }
 
-    commitItemsForChannel(updated)
+    const ok = commitItemsForChannel(updated)
+    if (!ok) return
     setTransferModalOpen(false)
     setTransferPayload(null)
     setDraggedItem(null)
@@ -504,8 +495,8 @@ export default function CompartmentRelationView({
   const handleConfirmSplit = () => {
     if (!splitTarget) return
     const total = Number(splitTarget.quantidade) || 0
-    const extracted = parseInt(splitQty, 10) || 0
-    if (extracted <= 0 || extracted >= total) return
+    const extracted = parseFloat(splitQty.replace(",", "."))
+    if (isNaN(extracted) || extracted <= 0 || extracted >= total) return
 
     const now = new Date().toISOString()
     const newItem: MapeamentoItem = {
@@ -522,7 +513,8 @@ export default function CompartmentRelationView({
       ),
       newItem,
     ]
-    commitItemsForChannel(next)
+    const ok = commitItemsForChannel(next)
+    if (!ok) return
     setSplitTarget(null)
     setSplitQty("")
   }
@@ -541,7 +533,8 @@ export default function CompartmentRelationView({
       })
       .filter((x): x is MapeamentoItem => x !== null)
 
-    commitItemsForChannel(next)
+    const ok = commitItemsForChannel(next)
+    if (!ok) return
     setMergeTarget(null)
     setMergeQuantities({})
   }
@@ -561,7 +554,8 @@ export default function CompartmentRelationView({
               : it
           )
 
-    commitItemsForChannel(next)
+    const ok = commitItemsForChannel(next)
+    if (!ok) return
     setDeleteTarget(null)
     setDeleteQty("")
   }
@@ -863,17 +857,49 @@ export default function CompartmentRelationView({
                       {/* Ação */}
                       {canEdit && (
                         <td className="px-2 py-1.5 text-center whitespace-nowrap">
-                          {!isComposite && (
+                          {isComposite ? (
                             <div className="flex items-center justify-center gap-0.5">
-                              {destinationPositions.length > 0 && (
+                              {hasMoveDestinations && (
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation()
-                                    setMoveTargetItem(singleItem)
-                                    setMoveDestObjectId(destinationPositions[0]?.id || "")
-                                    setMoveQty(String(singleItem.quantidade || 1))
-                                    setMoveLevel(1)
-                                    setMoveDepth(1)
+                                    setBalanceError("")
+                                    setMoveTarget({
+                                      mode: "pallet",
+                                      items: group.items,
+                                      label: group.label,
+                                    })
+                                  }}
+                                  className="p-1 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 rounded transition-colors"
+                                  title="Mover palete MIX inteiro para outra posição"
+                                >
+                                  <Send size={11} />
+                                </button>
+                              )}
+                              {!isSystemOrigin && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setBalanceError("")
+                                    setEditingItem(null)
+                                    setEditingGroupItems(group.items)
+                                    setIsItemModalOpen(true)
+                                  }}
+                                  className="p-1 text-slate-400 hover:text-blue-400 hover:bg-blue-500/10 rounded transition-colors"
+                                  title="Editar / adicionar SKUs neste palete"
+                                >
+                                  <Edit2 size={11} />
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-center gap-0.5">
+                              {hasMoveDestinations && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setBalanceError("")
+                                    setMoveTarget({ mode: "item", item: singleItem })
                                   }}
                                   className="p-1 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 rounded transition-colors"
                                   title="Mover para outra posição do sistema"
@@ -885,6 +911,7 @@ export default function CompartmentRelationView({
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation()
+                                    setEditingGroupItems(null)
                                     setEditingItem(singleItem)
                                     setIsItemModalOpen(true)
                                   }}
@@ -1045,15 +1072,12 @@ export default function CompartmentRelationView({
                               {canEdit && (
                                 <td className="px-2 py-1 text-center whitespace-nowrap">
                                   <div className="flex items-center justify-center gap-0.5">
-                                    {destinationPositions.length > 0 && (
+                                    {hasMoveDestinations && (
                                       <button
                                         onClick={(e) => {
                                           e.stopPropagation()
-                                          setMoveTargetItem(sub)
-                                          setMoveDestObjectId(destinationPositions[0]?.id || "")
-                                          setMoveQty(String(sub.quantidade || 1))
-                                          setMoveLevel(1)
-                                          setMoveDepth(1)
+                                          setBalanceError("")
+                                          setMoveTarget({ mode: "item", item: sub })
                                         }}
                                         className="p-1 text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 rounded transition-colors"
                                         title="Mover para outra posição"
@@ -1061,11 +1085,25 @@ export default function CompartmentRelationView({
                                         <Send size={10} />
                                       </button>
                                     )}
+                                    {Number(sub.quantidade) > 1 && (
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          setSplitTarget(sub)
+                                          setSplitQty("")
+                                        }}
+                                        className="p-1 text-slate-400 hover:text-blue-400 hover:bg-blue-500/10 rounded transition-colors"
+                                        title="Retirar peças do palete MIX"
+                                      >
+                                        <Scissors size={10} />
+                                      </button>
+                                    )}
                                     {!isSystemOrigin && (
                                       <>
                                         <button
                                           onClick={(e) => {
                                             e.stopPropagation()
+                                            setEditingGroupItems(null)
                                             setEditingItem(sub)
                                             setIsItemModalOpen(true)
                                           }}
@@ -1215,13 +1253,15 @@ export default function CompartmentRelationView({
             <button
               type="button"
               onClick={() => {
+                setBalanceError("")
+                setEditingGroupItems(null)
                 setEditingItem(null)
                 setIsItemModalOpen(true)
               }}
               className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-blue-600/20 shrink-0 cursor-pointer transition-colors"
             >
               <Plus size={14} />
-              <span>Adicionar Item</span>
+              <span>Adicionar Item / MIX</span>
             </button>
           )}
           {isSystemOrigin && (
@@ -1256,6 +1296,7 @@ export default function CompartmentRelationView({
           onClose={() => {
             setIsItemModalOpen(false)
             setEditingItem(null)
+            setEditingGroupItems(null)
           }}
           onSave={handleSaveModalItems}
           config={fakeConfig}
@@ -1264,6 +1305,7 @@ export default function CompartmentRelationView({
           nivelInicial={0}
           profundidadeInicial={0}
           itemParaEditar={editingItem}
+          itensParaEditar={editingGroupItems}
           isOpenSpace={true}
           availableStocks={isNonOriginSystemParticipant ? availableStocks : []}
           enforceStockLimit={Boolean(isNonOriginSystemParticipant && enforceStockLimit)}
@@ -1325,8 +1367,13 @@ export default function CompartmentRelationView({
                   Cancelar
                 </button>
                 <button
+                  disabled={(() => {
+                    const q = parseFloat(transferQuantity.replace(",", "."))
+                    const max = Number(transferPayload.sourceItem.quantidade) || 0
+                    return isNaN(q) || q <= 0 || q > max
+                  })()}
                   onClick={handleConfirmTransfer}
-                  className="flex-[2] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white flex items-center justify-center gap-1.5"
+                  className="flex-[2] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-bold text-white flex items-center justify-center gap-1.5"
                 >
                   <Check size={14} /> Confirmar
                 </button>
@@ -1380,9 +1427,11 @@ export default function CompartmentRelationView({
                   Cancelar
                 </button>
                 <button
-                  disabled={
-                    !(parseInt(splitQty, 10) > 0 && parseInt(splitQty, 10) < Number(splitTarget.quantidade))
-                  }
+                  disabled={(() => {
+                    const q = parseFloat(splitQty.replace(",", "."))
+                    const max = Number(splitTarget.quantidade) || 0
+                    return isNaN(q) || q <= 0 || q >= max
+                  })()}
                   onClick={handleConfirmSplit}
                   className="flex-[2] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-xs font-bold text-white flex items-center justify-center gap-1.5"
                 >
@@ -1502,10 +1551,15 @@ export default function CompartmentRelationView({
                 <Trash2 size={20} />
               </div>
               <h3 className="text-base font-semibold text-center uppercase tracking-tight mb-1">
-                Excluir Registro
+                {isNonOriginSystemParticipant ? "Devolver ao Chão / Remover" : "Excluir Registro"}
               </h3>
               <p className="text-[11px] text-center text-slate-400 mb-4">
                 SKU <strong className="text-white font-mono">{deleteTarget.sku}</strong> — informe a quantidade a remover (máx. {fmtNum(deleteTarget.quantidade)}).
+                {isNonOriginSystemParticipant && (
+                  <span className="block text-amber-300 mt-1">
+                    O saldo removido retorna automaticamente para a Origem (Chão).
+                  </span>
+                )}
               </p>
               <input
                 type="number"
@@ -1523,10 +1577,16 @@ export default function CompartmentRelationView({
                   Cancelar
                 </button>
                 <button
+                  disabled={(() => {
+                    const q = parseFloat(deleteQty.replace(",", "."))
+                    const max = Number(deleteTarget.quantidade) || 0
+                    return isNaN(q) || q <= 0 || q > max
+                  })()}
                   onClick={handleConfirmDelete}
-                  className="flex-[2] py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white flex items-center justify-center gap-1.5"
+                  className="flex-[2] py-2.5 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-40 text-xs font-bold text-white flex items-center justify-center gap-1.5"
                 >
-                  <Trash2 size={14} /> Confirmar Exclusão
+                  <Trash2 size={14} />{" "}
+                  {isNonOriginSystemParticipant ? "Devolver ao Chão" : "Confirmar Exclusão"}
                 </button>
               </div>
             </motion.div>
@@ -1534,157 +1594,21 @@ export default function CompartmentRelationView({
         )}
       </AnimatePresence>
 
-      {/* Modal Mover para outra Posição do Sistema */}
-      <AnimatePresence>
-        {moveTargetItem && system && objectId && (() => {
-          const destInfo = destinationPositions.find((d) => d.id === moveDestObjectId)
-          const parsedQ = parseFloat(moveQty.replace(",", "."))
-          const validQty =
-            !isNaN(parsedQ) && parsedQ > 0 && parsedQ <= (Number(moveTargetItem.quantidade) || 0)
-
-          return (
-            <div className="fixed inset-0 z-[300] flex items-center justify-center p-4">
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setMoveTargetItem(null)}
-                className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm"
-              />
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95, y: 12 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.95, y: 12 }}
-                className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl text-slate-100 space-y-4"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center">
-                      <Send size={18} />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-white">Mover Saldo para Posição</h3>
-                      <p className="text-[11px] text-slate-400 font-mono">
-                        {moveTargetItem.sku} · Disp. no item: {fmtNum(moveTargetItem.quantidade)} un.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setMoveTargetItem(null)}
-                    className="p-1.5 text-slate-400 hover:text-white rounded-lg"
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                      Posição de Destino (no sistema {system.code})
-                    </label>
-                    <select
-                      value={moveDestObjectId}
-                      onChange={(e) => setMoveDestObjectId(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-amber-500"
-                    >
-                      {destinationPositions.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.isCompartment ? "📦" : "📥"} {d.label}{" "}
-                          {d.role === "origem" ? "(Origem / Chão)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                      Quantidade a Mover
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={moveTargetItem.quantidade}
-                      value={moveQty}
-                      onChange={(e) => setMoveQty(e.target.value)}
-                      className="w-full h-11 rounded-xl bg-slate-950 border border-slate-700 text-center text-base font-bold text-white focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-
-                  {destInfo && !destInfo.isCompartment && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                          Nível (1-{Math.max(1, destInfo.levels)})
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={Math.max(1, destInfo.levels)}
-                          value={moveLevel}
-                          onChange={(e) => setMoveLevel(Math.max(1, Number(e.target.value) || 1))}
-                          className="w-full h-9 rounded-xl bg-slate-950 border border-slate-700 text-center text-xs font-bold text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
-                          Profundidade (1-{Math.max(1, destInfo.depth)})
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={Math.max(1, destInfo.depth)}
-                          value={moveDepth}
-                          onChange={(e) => setMoveDepth(Number(e.target.value) || 1)}
-                          className="w-full h-9 rounded-xl bg-slate-950 border border-slate-700 text-center text-xs font-bold text-white"
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setMoveTargetItem(null)}
-                    className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!validQty || !moveDestObjectId || !destInfo}
-                    onClick={() => {
-                      if (!destInfo || !validQty) return
-                      const res = moveSkuBetweenSystemPositions({
-                        system,
-                        fromObjectId: objectId,
-                        toObjectId: destInfo.id,
-                        toPositionLabel: destInfo.label,
-                        sourceItem: moveTargetItem,
-                        quantityToMove: parsedQ,
-                        targetLevel: destInfo.isCompartment ? 0 : moveLevel,
-                        targetDepth: destInfo.isCompartment ? 0 : moveDepth,
-                      })
-                      if (!res.ok) {
-                        setBalanceError(res.errorMessage)
-                      } else {
-                        setMoveTargetItem(null)
-                        setItemsVersion((v) => v + 1)
-                        onItemsChanged?.(
-                          getLocalItems().filter((it) => it.mapeamentoId === mapeamentoId)
-                        )
-                      }
-                    }}
-                    className="flex-[2] py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-xs font-bold text-white flex items-center justify-center gap-1.5"
-                  >
-                    <Send size={13} /> Confirmar Movimentação
-                  </button>
-                </div>
-              </motion.div>
-            </div>
-          )
-        })()}
-      </AnimatePresence>
+      {/* Modal Mover para outra Posição / Canal / Origem do Sistema */}
+      {system && objectId && moveTarget && (
+        <SystemPositionMoveModal
+          isOpen={Boolean(moveTarget)}
+          onClose={() => setMoveTarget(null)}
+          system={system}
+          fromObjectId={objectId}
+          allObjects={allObjects}
+          target={moveTarget}
+          onSuccess={() => {
+            setItemsVersion((v) => v + 1)
+            onItemsChanged?.(getLocalItems().filter((it) => it.mapeamentoId === mapeamentoId))
+          }}
+        />
+      )}
     </div>
   )
 }

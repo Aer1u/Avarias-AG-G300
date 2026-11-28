@@ -58,12 +58,14 @@ import {
   realToPixels,
   toMeters,
 } from "../MapLibrary/unitConverter"
-import {
-  FLOOR_SURFACES,
-  FLOOR_SURFACES_LIST,
-  type FloorMaterialType,
-} from "../MapLibrary/floorSurfaces"
+import { FLOOR_SURFACES, FLOOR_SURFACES_LIST, type FloorMaterialType } from "../MapLibrary/floorSurfaces"
 import { ensureDriveChannels } from "../MapLibrary/spatialContainment"
+import { getLocalItems, saveLocalItems } from "@/lib/mapeamentosStorage"
+import {
+  getSystemBalanceSnapshot,
+  applyNonOriginPositionChange,
+  getSystemPositionKey,
+} from "../Systems/systemBalanceService"
 
 // ── Dados Iniciais: Hierarquia Configurável ───────────────────
 const INITIAL_HIERARCHY: HierarchyLevel[] = [
@@ -531,20 +533,13 @@ export default function UniversalMapEditor({
   }, [])
 
   // Painéis com Largura Arrastável e Colapsável (Resizable Splitters)
-  // No Modo Visualizador, o Navegador Espacial inicia aberto na aba Sistema.
-  const [leftWidth, setLeftWidth] = useState(readOnly ? 340 : 290)
+  // No Modo Visualizador, o Navegador Espacial permanece fixo e com área ampliada.
+  const [leftWidth, setLeftWidth] = useState(290)
   const [isEditorLeftCollapsed, setIsEditorLeftCollapsed] = useState(false)
-  const [isViewerLeftOpen, setIsViewerLeftOpen] = useState(true)
-  const isLeftCollapsed = readOnly ? !isViewerLeftOpen : isEditorLeftCollapsed
+  const isLeftCollapsed = readOnly ? false : isEditorLeftCollapsed
   const setIsLeftCollapsed = useCallback(
     (next: boolean | ((prev: boolean) => boolean)) => {
-      if (readOnly) {
-        setIsViewerLeftOpen((prevOpen) => {
-          const prevCollapsed = !prevOpen
-          const resolved = typeof next === "function" ? next(prevCollapsed) : next
-          return !resolved
-        })
-      } else {
+      if (!readOnly) {
         setIsEditorLeftCollapsed(next)
       }
     },
@@ -633,7 +628,7 @@ export default function UniversalMapEditor({
   const viewer3DRef = useRef<SpatialViewer3DHandle>(null)
 
   // Sistemas de Saldo & Mapeamento Aberto (identificação visual 2D/3D + filtro)
-  const { systems } = useSystemStore(workspaceId)
+  const { systems, updateSystem } = useSystemStore(workspaceId)
   const [activeSystemFilterId, setActiveSystemFilterId] = useState<string | null>(null)
   const effectiveSystemFilterId = useMemo(
     () =>
@@ -815,9 +810,58 @@ export default function UniversalMapEditor({
       alert(`⚠️ Ação Bloqueada por Permissão (RBAC):\nSeu papel atual (${primaryRole?.name || 'Sem Papel'}) não possui permissão 'object.delete' para remover objetos.`);
       return
     }
+
+    // 1. Impede excluir a Origem (Chão) de sistemas que possuam saldo ativo registrado
+    const originSystem = systems.find((s) => s.originStorageId === selectedId)
+    if (originSystem && originSystem.systemStyle !== "aberto") {
+      const snap = getSystemBalanceSnapshot(originSystem)
+      if (snap.totalSystemNet > 0 || snap.totalOrigin > 0) {
+        alert(
+          `⚠️ Não é possível excluir esta estrutura:\n\nEla está definida como a Origem (Chão) do sistema "${originSystem.name}" (${originSystem.code}), que possui ${snap.totalSystemNet} un. de saldo total (${snap.totalOrigin} un. no Chão).\n\nPara garantir a conservação do saldo, reatribua a Origem do sistema nas configurações antes de excluir o objeto.`
+        )
+        return
+      }
+    }
+
+    // 2. Se a estrutura tiver itens alocados em posições, devolve automaticamente ao Chão
+    const allItems = getLocalItems()
+    const occupiedForObj = allItems.filter(
+      (it) => it.mapeamentoId.endsWith(`_${selectedId}`) && (Number(it.quantidade) || 0) > 0
+    )
+
+    if (occupiedForObj.length > 0) {
+      const totalUnits = occupiedForObj.reduce((sum, it) => sum + (Number(it.quantidade) || 0), 0)
+      const confirmed = window.confirm(
+        `⚠️ Esta estrutura contém ${totalUnits} peças alocadas em posições de estoque.\n\nAo confirmar, todos os itens serão devolvidos automaticamente para o Chão (Origem) de seus respectivos sistemas para preservar o mapeamento e o saldo.\n\nDeseja continuar com a exclusão?`
+      )
+      if (!confirmed) return
+
+      systems.forEach((sys) => {
+        const sysKey = getSystemPositionKey(sys.id, selectedId)
+        const sysItems = occupiedForObj.filter((it) => it.mapeamentoId === sysKey)
+        if (sysItems.length > 0 && sys.originStorageId !== selectedId) {
+          applyNonOriginPositionChange(sys, selectedId, sysItems, [])
+        }
+      })
+
+      const remainingItems = getLocalItems().filter((it) => !it.mapeamentoId.endsWith(`_${selectedId}`))
+      saveLocalItems(remainingItems)
+    }
+
+    // 3. Remove a estrutura dos participantes dos sistemas
+    systems.forEach((sys) => {
+      if (sys.participants?.some((p) => p.storageObjectId === selectedId)) {
+        updateSystem(sys.id, {
+          participants: sys.participants.filter((p) => p.storageObjectId !== selectedId),
+          originStorageId: sys.originStorageId === selectedId ? undefined : sys.originStorageId,
+          originStorageLabel: sys.originStorageId === selectedId ? undefined : sys.originStorageLabel,
+        })
+      }
+    })
+
     setObjects((prev) => prev.filter((o) => o.id !== selectedId))
     setSelectedId(null)
-  }, [selectedId, can, primaryRole])
+  }, [selectedId, can, primaryRole, systems, updateSystem])
 
   // ── Ordenação de Camadas ─────────────────────────────────────
   const handleBringForward = useCallback(() => {
@@ -1420,23 +1464,31 @@ export default function UniversalMapEditor({
           </button>
         )}
 
-        {/* Painel Esquerdo: ViewerNavigationSidebar no modo visualizador, ou Biblioteca + Hierarquia no modo editor */}
+        {/* Painel Esquerdo: ViewerNavigationSidebar fixo e ampliado no modo visualizador, ou Biblioteca + Hierarquia no modo editor */}
         <div
-          style={{ width: isLeftCollapsed ? 0 : leftWidth }}
+          style={{
+            width: readOnly
+              ? "clamp(420px, 34vw, 540px)"
+              : isLeftCollapsed
+              ? 0
+              : leftWidth,
+          }}
           className={`flex flex-col bg-slate-900 border-r border-slate-800 shrink-0 overflow-hidden transition-[width] duration-150 relative ${
             isLeftCollapsed ? "invisible" : "visible"
           }`}
         >
-          {/* Botão para recolher no topo do painel esquerdo */}
+          {/* Cabeçalho da faixa superior do painel esquerdo */}
           <div className="h-6 bg-slate-950 px-2 flex items-center justify-between border-b border-slate-800 text-[10px] text-slate-500">
             <span>{readOnly ? "NAVEGAÇÃO & INSPEÇÃO" : "PAINEL LATERAL"}</span>
-            <button
-              onClick={() => setIsLeftCollapsed(true)}
-              className="text-slate-400 hover:text-white px-1 py-0.5 rounded hover:bg-slate-800"
-              title="Recolher painel esquerdo"
-            >
-              ◀ Ocultar
-            </button>
+            {!readOnly && (
+              <button
+                onClick={() => setIsLeftCollapsed(true)}
+                className="text-slate-400 hover:text-white px-1 py-0.5 rounded hover:bg-slate-800"
+                title="Recolher painel esquerdo"
+              >
+                ◀ Ocultar
+              </button>
+            )}
           </div>
 
           {readOnly ? (
@@ -1512,8 +1564,8 @@ export default function UniversalMapEditor({
           )}
         </div>
 
-        {/* Splitter arrastável da Esquerda */}
-        {!isLeftCollapsed && (
+        {/* Splitter arrastável da Esquerda (Apenas no Modo Editor) */}
+        {!readOnly && !isLeftCollapsed && (
           <div
             onMouseDown={handleMouseDownResizeLeft}
             className="w-1.5 hover:w-2 bg-slate-950 hover:bg-blue-500 cursor-col-resize transition-all z-20 shrink-0 border-r border-slate-800/80 group flex items-center justify-center"

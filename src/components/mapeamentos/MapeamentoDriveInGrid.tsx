@@ -14,6 +14,7 @@ import {
   Plus,
   Box,
   X,
+  Send,
 } from "lucide-react"
 import { motion, AnimatePresence } from "framer-motion"
 import { cn } from "@/lib/utils"
@@ -42,6 +43,8 @@ interface MapeamentoDriveInGridProps {
   onEditItem: (item: MapeamentoItem) => void | boolean | Promise<void | boolean>
   onEditSlot?: (items: MapeamentoItem[]) => void
   onDeleteItem: (itemId: string) => void
+  onMoveItem?: (item: MapeamentoItem) => void
+  onMoveSlot?: (items: MapeamentoItem[]) => void
   onSwapItems?: (
     source: { lvl: number; d: number },
     target: { lvl: number; d: number }
@@ -68,6 +71,8 @@ export function MapeamentoDriveInGrid({
   onEditItem,
   onEditSlot,
   onDeleteItem,
+  onMoveItem,
+  onMoveSlot,
   onSwapItems,
   isLoggedIn = false,
   fitToViewport = false,
@@ -75,10 +80,7 @@ export function MapeamentoDriveInGrid({
 }: MapeamentoDriveInGridProps) {
   const effectiveStartLevel = startLevel ?? (levelsConfig ? 1 : 0)
   const [selectedCoords, setSelectedCoords] = useState<{ lvl: number; d: number } | null>(null)
-  const [internalEditMode, setInternalEditMode] = useState(false)
-  const isEditModeActive =
-    isLoggedIn && (propIsEditModeActive !== undefined ? propIsEditModeActive : internalEditMode)
-  const setIsEditModeActive = propSetIsEditModeActive || setInternalEditMode
+  const isEditModeActive = Boolean(isLoggedIn && (propIsEditModeActive ?? true))
   const [selectedGaps, setSelectedGaps] = useState<Set<string>>(new Set())
   const theme = COLOR_THEMES[config.cor] || COLOR_THEMES.blue
 
@@ -94,6 +96,7 @@ export function MapeamentoDriveInGrid({
     qtdMolhado: number
   } | null>(null)
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false)
+  const [editModalError, setEditModalError] = useState<string>("")
 
   // Drag and drop tracking
   const justDragged = useRef(false)
@@ -255,6 +258,7 @@ export function MapeamentoDriveInGrid({
   const selectedItem = selectedCellItems[0] || null
 
   const handleOpenEditItemModal = (it: MapeamentoItem) => {
+    setEditModalError("")
     setEditingItem({
       item: it,
       origLvl: it.nivel,
@@ -270,25 +274,39 @@ export function MapeamentoDriveInGrid({
   const handleSaveItemEdit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!editingItem) return
+    setEditModalError("")
+
+    const clampedNivel = Math.max(
+      effectiveStartLevel,
+      Math.min(maxAllowedLevel, Math.floor(Number(editingItem.newNivel) || effectiveStartLevel))
+    )
+    const clampedProf = Math.max(
+      1,
+      Math.min(depths.length, Math.floor(Number(editingItem.newProf) || 1))
+    )
 
     setIsSubmittingEdit(true)
     try {
       const updated: MapeamentoItem = {
         ...editingItem.item,
-        quantidade: Math.max(0, editingItem.newQty),
-        nivel: editingItem.newNivel,
-        profundidade: editingItem.newProf,
+        quantidade: Math.max(0, Math.floor(Number(editingItem.newQty) || 0)),
+        nivel: clampedNivel,
+        profundidade: clampedProf,
         customValues: {
           ...(editingItem.item.customValues || {}),
-          qtd_tombada: editingItem.qtdTombada,
-          qtd_molhado: editingItem.qtdMolhado,
+          qtd_tombada: Math.max(0, Math.floor(Number(editingItem.qtdTombada) || 0)),
+          qtd_molhado: Math.max(0, Math.floor(Number(editingItem.qtdMolhado) || 0)),
         },
       }
       const res = await onEditItem(updated)
-      if (res === false) return
+      if (res === false) {
+        setEditModalError("Não foi possível atualizar o item. Verifique o saldo disponível no Chão (Origem) ou as permissões da posição.")
+        return
+      }
       setEditingItem(null)
     } catch (err) {
       console.error("Erro ao salvar item:", err)
+      setEditModalError("Erro inesperado ao salvar alteração do item.")
     } finally {
       setIsSubmittingEdit(false)
     }
@@ -976,65 +994,112 @@ export function MapeamentoDriveInGrid({
                   </div>
                 </div>
 
-                {/* SKU & Description */}
-                <div className="space-y-1">
-                  <div>
-                    <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
-                      Produto / SKU
-                    </span>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white font-mono truncate">
-                      {selectedItem.sku}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {selectedItem.descricao || "Sem descrição"}
-                    </p>
+                {/* SKU & Description (Suporta Palete Simples ou Palete MIX completo) */}
+                {selectedCellItems.length > 1 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/40 text-[10px] font-bold uppercase text-purple-300">
+                        Palete MIX · {selectedCellItems.length} itens
+                      </span>
+                      {selectedCellItems.find((i) => i.idPalete)?.idPalete && (
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {selectedCellItems.find((i) => i.idPalete)?.idPalete}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/40">
+                      <span className="text-xs text-slate-500">Total no Slot</span>
+                      <span className="text-sm font-bold font-mono text-slate-900 dark:text-white">
+                        {selectedCellItems.reduce((s, it) => s + (Number(it.quantidade) || 0), 0).toLocaleString("pt-BR")} un
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between mt-2 p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/40">
-                    <span className="text-xs text-slate-500">Quantidade</span>
-                    <span className="text-sm font-bold font-mono text-slate-900 dark:text-white">
-                      {selectedItem.quantidade} un
-                    </span>
+                ) : (
+                  <div className="space-y-1">
+                    <div>
+                      <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
+                        Produto / SKU
+                      </span>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white font-mono truncate">
+                        {selectedItem.sku}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {selectedItem.descricao || "Sem descrição"}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between mt-2 p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/40">
+                      <span className="text-xs text-slate-500">Quantidade</span>
+                      <span className="text-sm font-bold font-mono text-slate-900 dark:text-white">
+                        {selectedItem.quantidade} un
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {/* Actions no sidebar — Edit e Delete por Item (apenas quando logado) */}
+                {/* Actions no sidebar — Edit, Move e Delete (apenas quando logado) */}
                 {isLoggedIn && (
                   <>
                     <div className={cn("flex flex-col gap-2", fitToViewport ? "mt-2.5" : "mt-4")}>
-                      {selectedCellItems.length > 1 && onEditSlot && (
-                        <button
-                          onClick={() => onEditSlot(selectedCellItems)}
-                          className="w-full py-1.5 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer shadow-sm active:scale-95 text-white bg-purple-600 hover:bg-purple-500"
-                        >
-                          <Edit2 size={13} /> Editar Palete MIX ({selectedCellItems.length} SKUs)
-                        </button>
+                      {selectedCellItems.length > 1 ? (
+                        <>
+                          {onEditSlot ? (
+                            <button
+                              onClick={() => onEditSlot(selectedCellItems)}
+                              className="w-full py-1.5 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer shadow-sm active:scale-95 text-white bg-purple-600 hover:bg-purple-500"
+                            >
+                              <Edit2 size={13} /> Editar Palete MIX ({selectedCellItems.length} itens)
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleOpenEditItemModal(selectedItem)}
+                              className="w-full py-1.5 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer shadow-sm active:scale-95 text-white bg-blue-600 hover:bg-blue-500"
+                            >
+                              <Edit2 size={13} /> Editar 1º Item
+                            </button>
+                          )}
+                          {onMoveSlot && (
+                            <button
+                              onClick={() => onMoveSlot(selectedCellItems)}
+                              className="w-full py-1.5 px-3 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                            >
+                              <Send size={13} /> Mover Palete MIX / Devolver
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => handleOpenEditItemModal(selectedItem)}
+                              className="flex-1 py-1.5 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer shadow-sm active:scale-95 text-white bg-blue-600 hover:bg-blue-500"
+                            >
+                              <Edit2 size={13} /> Editar / Retirar
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`Deseja remover/devolver ${selectedItem.sku} (${selectedItem.quantidade} un.) desta posição?`)) {
+                                  onDeleteItem(selectedItem.id)
+                                  setSelectedCoords(null)
+                                }
+                              }}
+                              className="py-1.5 px-3 rounded-xl bg-rose-100 dark:bg-rose-900/30 hover:bg-rose-200 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
+                            >
+                              <Trash2 size={13} /> Remover
+                            </button>
+                          </div>
+                          {onMoveItem && (
+                            <button
+                              onClick={() => onMoveItem(selectedItem)}
+                              className="w-full py-1.5 px-3 rounded-xl bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                            >
+                              <Send size={13} /> Mover para Chão / Posição
+                            </button>
+                          )}
+                        </>
                       )}
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => {
-                            if (selectedCellItems.length > 1 && onEditSlot) {
-                              onEditSlot(selectedCellItems)
-                            } else {
-                              handleOpenEditItemModal(selectedItem)
-                            }
-                          }}
-                          className="flex-1 py-1.5 px-3 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider transition-all cursor-pointer shadow-sm active:scale-95 text-white bg-blue-600 hover:bg-blue-500"
-                        >
-                          <Edit2 size={13} /> {selectedCellItems.length > 1 ? "Editar Palete" : "Editar Item"}
-                        </button>
-                        <button
-                          onClick={() => {
-                            onDeleteItem(selectedItem.id)
-                            setSelectedCoords(null)
-                          }}
-                          className="py-1.5 px-3 rounded-xl bg-rose-100 dark:bg-rose-900/30 hover:bg-rose-200 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Trash2 size={13} /> Remover
-                        </button>
-                      </div>
                     </div>
 
-                    {/* Botão de adicionar outro item ao mesmo slot */}
+                    {/* Botão de adicionar outro item ao mesmo slot (forma Palete MIX) */}
                     <button
                       onClick={() => onAddItem(selectedCoords.lvl, selectedCoords.d)}
                       className="w-full mt-2 py-1.5 px-3 rounded-xl border border-dashed border-blue-500/50 text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/20 hover:bg-blue-100 dark:hover:bg-blue-900/40 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
@@ -1045,51 +1110,63 @@ export function MapeamentoDriveInGrid({
                 )}
               </div>
 
-              {/* Tabela de múltiplos itens no slot */}
+              {/* Lista completa de itens quando o slot é Palete MIX */}
               {selectedCellItems.length > 1 && (
-                <div className="space-y-1.5 overflow-hidden">
+                <div className="space-y-1.5">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                    Outros itens neste slot ({selectedCellItems.length})
+                    Itens neste Palete MIX ({selectedCellItems.length})
                   </span>
-                  {(fitToViewport ? selectedCellItems.slice(1, 4) : selectedCellItems.slice(1)).map(it => (
-                    <div
-                      key={it.id}
-                      className={cn(
-                        "rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-700/50 flex items-center justify-between",
-                        fitToViewport ? "p-2" : "p-3"
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white font-mono truncate">
-                          {it.sku}
-                        </p>
-                        <p className="text-[10px] text-slate-400">{it.quantidade} un</p>
-                      </div>
-                      {isLoggedIn && (
-                        <div className="flex gap-1 shrink-0">
-                          <button
-                            onClick={() => handleOpenEditItemModal(it)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer"
-                            title="Editar"
-                          >
-                            <Edit2 size={12} />
-                          </button>
-                          <button
-                            onClick={() => onDeleteItem(it.id)}
-                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                            title="Remover"
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar pr-0.5">
+                    {selectedCellItems.map((it) => (
+                      <div
+                        key={it.id}
+                        className={cn(
+                          "rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-700/50 flex items-center justify-between gap-2",
+                          fitToViewport ? "p-2" : "p-2.5"
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white font-mono truncate">
+                            {it.sku}
+                          </p>
+                          <p className="text-[10px] text-slate-400 truncate">
+                            {it.quantidade} un {it.descricao ? `· ${it.descricao}` : ""}
+                          </p>
                         </div>
-                      )}
-                    </div>
-                  ))}
-                  {fitToViewport && selectedCellItems.length > 4 && (
-                    <p className="text-[10px] text-slate-400 text-center">
-                      +{selectedCellItems.length - 4} itens adicionais neste palete
-                    </p>
-                  )}
+                        {isLoggedIn && (
+                          <div className="flex gap-1 shrink-0">
+                            {onMoveItem && (
+                              <button
+                                onClick={() => onMoveItem(it)}
+                                className="p-1.5 text-amber-400 hover:bg-amber-500/15 rounded-lg cursor-pointer"
+                                title="Mover item para Chão / Posição"
+                              >
+                                <Send size={12} />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleOpenEditItemModal(it)}
+                              className="p-1.5 text-blue-400 hover:bg-blue-500/15 rounded-lg cursor-pointer"
+                              title="Editar quantidade / posição"
+                            >
+                              <Edit2 size={12} />
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`Remover ${it.sku} (${it.quantidade} un.) deste Palete MIX?`)) {
+                                  onDeleteItem(it.id)
+                                }
+                              }}
+                              className="p-1.5 text-rose-400 hover:bg-rose-500/15 rounded-lg cursor-pointer"
+                              title="Remover do slot"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -1303,10 +1380,15 @@ export function MapeamentoDriveInGrid({
                 </div>
 
                 <div className="space-y-3">
+                  {editModalError && (
+                    <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-300">
+                      {editModalError}
+                    </div>
+                  )}
                   {/* Qtd Total */}
                   <div className="space-y-1">
                     <label className="text-[9px] font-semibold text-slate-400 uppercase">
-                      Quantidade Total *
+                      Quantidade Total * (0 remove/devolve ao Chão)
                     </label>
                     <input
                       type="number"

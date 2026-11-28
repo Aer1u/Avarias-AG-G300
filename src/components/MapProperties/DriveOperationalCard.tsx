@@ -681,8 +681,11 @@ export default function DriveOperationalCard({
                         title={`Sistema: ${resolvedChanSys.name}`}
                       />
                     )}
-                    <span className="text-[10px] font-mono text-amber-300 font-bold">
-                      {chan.code}
+                    <span
+                      className="text-[10px] font-mono text-amber-300 font-bold truncate max-w-[155px]"
+                      title={`Código técnico: ${chan.code}`}
+                    >
+                      {chan.name?.trim() || chan.code}
                     </span>
                     <span className="text-[9px] bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded font-mono">
                       Vão {chan.laneIndex}

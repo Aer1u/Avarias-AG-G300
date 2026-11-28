@@ -42,6 +42,78 @@ function getMaterial(key: string, creator: () => THREE.Material): THREE.Material
   return mat
 }
 
+function getChannelLabelMaterial(
+  label: string,
+  accentHex: string,
+  isDimmed: boolean,
+  isBlocked: boolean
+): THREE.SpriteMaterial | null {
+  if (typeof document === "undefined") return null
+  const cleanLabel = label.trim()
+  if (!cleanLabel) return null
+
+  const cacheKey = `drive_chan_sprite_${cleanLabel}_${accentHex}_${isDimmed ? "dim" : "lit"}_${isBlocked ? "blk" : "ok"}`
+  return getMaterial(cacheKey, () => {
+    const canvas = document.createElement("canvas")
+    canvas.width = 320
+    canvas.height = 112
+    const ctx = canvas.getContext("2d")
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+
+      const pad = 6
+      const w = canvas.width - pad * 2
+      const h = canvas.height - pad * 2
+      const r = 18
+
+      ctx.beginPath()
+      ctx.moveTo(pad + r, pad)
+      ctx.lineTo(pad + w - r, pad)
+      ctx.quadraticCurveTo(pad + w, pad, pad + w, pad + r)
+      ctx.lineTo(pad + w, pad + h - r)
+      ctx.quadraticCurveTo(pad + w, pad + h, pad + w - r, pad + h)
+      ctx.lineTo(pad + r, pad + h)
+      ctx.quadraticCurveTo(pad, pad + h, pad, pad + h - r)
+      ctx.lineTo(pad, pad + r)
+      ctx.quadraticCurveTo(pad, pad, pad + r, pad)
+      ctx.closePath()
+
+      ctx.fillStyle = isDimmed ? "rgba(15, 23, 42, 0.55)" : "rgba(15, 23, 42, 0.92)"
+      ctx.fill()
+
+      ctx.lineWidth = 5
+      ctx.strokeStyle = isDimmed ? "#475569" : isBlocked ? "#ef4444" : accentHex
+      ctx.stroke()
+
+      const displayText = cleanLabel.length > 18 ? `${cleanLabel.slice(0, 17)}…` : cleanLabel
+      let fontSize = 42
+      ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`
+      while (fontSize > 20 && ctx.measureText(displayText).width > w - 28) {
+        fontSize -= 2
+        ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, -apple-system, sans-serif`
+      }
+
+      ctx.fillStyle = isDimmed ? "#94a3b8" : isBlocked ? "#fecaca" : "#fde68a"
+      ctx.textAlign = "center"
+      ctx.textBaseline = "middle"
+      ctx.fillText(displayText, canvas.width / 2, canvas.height / 2 + 1)
+    }
+
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.anisotropy = 4
+    texture.needsUpdate = true
+
+    return new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      opacity: isDimmed ? 0.35 : 0.96,
+      depthWrite: false,
+      depthTest: true,
+    })
+  }) as THREE.SpriteMaterial
+}
+
 function parseThreeColor(input: string | undefined, fallbackHex: string): { color: string; alpha: number | null } {
   if (!input) return { color: fallbackHex, alpha: null }
   const m = input.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)$/i)
@@ -733,6 +805,24 @@ function buildDriveInGeometry(
     const topEntryPortal = new THREE.Mesh(topBeamGeo, laneBeamMat)
     topEntryPortal.position.set(laneCenterX, -depth / 2, height)
     laneGroup.add(topEntryPortal)
+
+    // Identificador do canal em Sprite 3D sempre voltado para a câmera (Bird's-Eye, Full Top e 3D Livre)
+    const plaqueMat = getChannelLabelMaterial(
+      chanName,
+      chanSysHex || "#38bdf8",
+      isLaneDimmed,
+      isChanBlocked
+    )
+    if (plaqueMat) {
+      const plaqueW = Math.max(0.65, Math.min(laneWidth * 0.92, laneWidth - 0.08))
+      const plaqueH = plaqueW * 0.35
+      const plaqueSprite = new THREE.Sprite(plaqueMat)
+      plaqueSprite.scale.set(plaqueW, plaqueH, 1)
+      plaqueSprite.position.set(laneCenterX, -depth / 2 + 0.14, height + plaqueH * 0.55 + 0.1)
+      plaqueSprite.renderOrder = 5
+      plaqueSprite.raycast = () => {}
+      laneGroup.add(plaqueSprite)
+    }
 
     // ── RIGIDIFICAÇÃO POR TRAVAMENTO POSTERIOR (Parte de trás do canal: y = +depth/2) ──
     if (!isDriveThrough) {

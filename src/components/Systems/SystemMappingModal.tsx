@@ -31,6 +31,7 @@ import {
 import { MapeamentoDriveInGrid } from "../mapeamentos/MapeamentoDriveInGrid"
 import { MapeamentoItemModal } from "../mapeamentos/MapeamentoItemModal"
 import CompartmentRelationView from "../MapLayers/CompartmentRelationView"
+import SystemPositionMoveModal, { type MoveTargetPayload } from "./SystemPositionMoveModal"
 import type { MapeamentoItem, MapeamentoConfig } from "@/lib/mapeamentosStorage"
 import { getLocalItems, saveLocalItems } from "@/lib/mapeamentosStorage"
 import {
@@ -109,6 +110,8 @@ export default function SystemMappingModal({
   // Sub-modal de Item / Palete do Canal (Estilo G300 MapeamentoItemModal)
   const [isItemModalOpen, setIsItemModalOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<MapeamentoItem | null>(null)
+  const [editingSlotItems, setEditingSlotItems] = useState<MapeamentoItem[] | null>(null)
+  const [moveTarget, setMoveTarget] = useState<MoveTargetPayload | null>(null)
   const [itemCoords, setItemCoords] = useState<{ lvl: number; prof: number }>({ lvl: 1, prof: 1 })
   const [batchCoords, setBatchCoords] = useState<{ lvl: number; prof: number }[] | null>(null)
   const [balanceError, setBalanceError] = useState<string>("")
@@ -363,8 +366,11 @@ export default function SystemMappingModal({
   const enforceDriveStockLimit = Boolean(
     !isOpenSys &&
       !isInspectingOrigin &&
-      (inspectingParticipant?.stockControlMode === "vinculado_saldo" ||
-        (!inspectingParticipant?.stockControlMode && system.defaultControlMode === "vinculado_saldo"))
+      (currentDriveChannel?.stockControlMode === "vinculado_saldo" ||
+        (currentDriveChannel?.stockControlMode !== "livre" &&
+          (inspectingParticipant?.stockControlMode === "vinculado_saldo" ||
+            inspectingObject?.props?.stockControlMode === "vinculado_saldo" ||
+            (!inspectingParticipant?.stockControlMode && system.defaultControlMode === "vinculado_saldo"))))
   )
 
   const handleAddItem = (
@@ -376,6 +382,17 @@ export default function SystemMappingModal({
     setItemCoords({ lvl: nivel, prof: profundidade })
     setBatchCoords(batch || null)
     setEditingItem(null)
+    setEditingSlotItems(null)
+    setIsItemModalOpen(true)
+  }
+
+  const handleEditSlot = (slotItems: MapeamentoItem[]) => {
+    if (!slotItems || slotItems.length === 0) return
+    setBalanceError("")
+    setEditingItem(null)
+    setEditingSlotItems(slotItems)
+    setItemCoords({ lvl: slotItems[0].nivel, prof: slotItems[0].profundidade })
+    setBatchCoords(null)
     setIsItemModalOpen(true)
   }
 
@@ -426,7 +443,10 @@ export default function SystemMappingModal({
     }))
 
     const currentChannelItems = getLocalItems().filter((it) => it.mapeamentoId === channelKey)
-    const replacedIds = new Set(formatted.map(it => it.id))
+    const replacedIds = new Set<string>([
+      ...formatted.map(it => it.id),
+      ...(editingSlotItems ? editingSlotItems.map(it => it.id) : []),
+    ])
     const remainingInChannel = currentChannelItems.filter(it => !replacedIds.has(it.id))
     const nextChannelItems = [...remainingInChannel, ...formatted]
 
@@ -453,6 +473,8 @@ export default function SystemMappingModal({
 
     setIsItemModalOpen(false)
     setEditingItem(null)
+    setEditingSlotItems(null)
+    setBatchCoords(null)
     setItemsVersion(v => v + 1)
     return true
   }
@@ -489,7 +511,21 @@ export default function SystemMappingModal({
     target: { lvl: number; d: number }
   ) => {
     const all = getLocalItems()
-    const isInChannel = (it: MapeamentoItem) => it.mapeamentoId === channelKey
+    const objItems = all.filter(it => it.mapeamentoId === channelKey)
+    const activeChannelIds =
+      driveChannels.length > 1 && currentDriveChannel
+        ? new Set(
+            filterItemsForDriveChannel(
+              objItems,
+              currentDriveChannel,
+              driveChannels,
+              inspectingObject?.label || inspectingParticipant?.storageObjectLabel
+            ).map(it => it.id)
+          )
+        : null
+    const isInChannel = (it: MapeamentoItem) =>
+      it.mapeamentoId === channelKey && (activeChannelIds ? activeChannelIds.has(it.id) : true)
+    const now = new Date().toISOString()
     const srcItems = all.filter(it => isInChannel(it) && it.nivel === source.lvl && it.profundidade === source.d)
     const tgtItems = all.filter(it => isInChannel(it) && it.nivel === target.lvl && it.profundidade === target.d)
     const others = all.filter(it =>
@@ -497,8 +533,8 @@ export default function SystemMappingModal({
       !(isInChannel(it) && it.nivel === target.lvl && it.profundidade === target.d)
     )
     const nextAll = [
-      ...srcItems.map(it => ({ ...it, nivel: target.lvl, profundidade: target.d })),
-      ...tgtItems.map(it => ({ ...it, nivel: source.lvl, profundidade: source.d })),
+      ...srcItems.map(it => ({ ...it, nivel: target.lvl, profundidade: target.d, atualizadoEm: now })),
+      ...tgtItems.map(it => ({ ...it, nivel: source.lvl, profundidade: source.d, atualizadoEm: now })),
       ...others,
     ]
     saveLocalItems(nextAll)
@@ -514,12 +550,12 @@ export default function SystemMappingModal({
     inspectingObject?.type === "compartment" ||
     inspectingParticipant?.storageType === "compartment"
 
-  // Nível e profundidade do objeto selecionado (não aplicável a Compartimento)
-  const levels = !isInspectingCompartment && inspectingObject
-    ? Math.max(1, Number(inspectingObject.props?.levels) || 4)
+  // Nível e profundidade do objeto/canal selecionado (não aplicável a Compartimento)
+  const levels = !isInspectingCompartment && (currentDriveChannel || inspectingObject)
+    ? Math.max(1, Number(currentDriveChannel?.levels || inspectingObject?.props?.levels) || 4)
     : 4
-  const depthCount = !isInspectingCompartment && inspectingObject
-    ? Math.max(1, Number(inspectingObject.props?.depth) || 4)
+  const depthCount = !isInspectingCompartment && (currentDriveChannel || inspectingObject)
+    ? Math.max(1, Number(currentDriveChannel?.depth || inspectingObject?.props?.depth) || 4)
     : 4
   const capacity = levels * depthCount
 
@@ -743,10 +779,12 @@ export default function SystemMappingModal({
                   system={system}
                   objectId={inspectingParticipant.storageObjectId}
                   allObjects={allObjects}
+                  workspaceId={workspaceId}
                   stockControlMode={isOpenSys ? "livre" : inspectingParticipant.stockControlMode}
                 />
               ) : (
                 <MapeamentoDriveInGrid
+                  key={currentDriveChannel?.id || currentDriveChannel?.code || inspectingParticipant.storageObjectId}
                   positionId={
                     driveChannels.length > 1 && currentDriveChannel
                       ? `${inspectingDisplayName} · ${currentDriveChannel.name || currentDriveChannel.code}`
@@ -763,9 +801,30 @@ export default function SystemMappingModal({
                   setIsEditModeActive={setIsEditModeActive}
                   onAddItem={handleAddItem}
                   onEditItem={handleEditItem}
+                  onEditSlot={handleEditSlot}
                   onDeleteItem={handleDeleteItem}
                   onSwapItems={handleSwapItems}
-                  isLoggedIn={true}
+                  onMoveItem={
+                    isEditModeActive
+                      ? (item) => {
+                          setBalanceError("")
+                          setMoveTarget({ mode: "item", item })
+                        }
+                      : undefined
+                  }
+                  onMoveSlot={
+                    isEditModeActive
+                      ? (slotItems) => {
+                          setBalanceError("")
+                          setMoveTarget({
+                            mode: "pallet",
+                            items: slotItems,
+                            label: slotItems.find((i) => i.idPalete)?.idPalete,
+                          })
+                        }
+                      : undefined
+                  }
+                  isLoggedIn={isEditModeActive}
                 />
               )}
             </motion.div>
@@ -1082,19 +1141,48 @@ export default function SystemMappingModal({
           onClose={() => {
             setIsItemModalOpen(false)
             setEditingItem(null)
+            setEditingSlotItems(null)
+            setBatchCoords(null)
           }}
           onSave={handleSaveModalItems}
           config={fakeConfig}
-          posicao={inspectingDisplayName}
-          posicoesDisponiveis={[inspectingDisplayName]}
+          posicao={
+            driveChannels.length > 1 && currentDriveChannel
+              ? `${inspectingDisplayName} · ${currentDriveChannel.name || currentDriveChannel.code}`
+              : inspectingDisplayName
+          }
+          posicoesDisponiveis={[
+            driveChannels.length > 1 && currentDriveChannel
+              ? `${inspectingDisplayName} · ${currentDriveChannel.name || currentDriveChannel.code}`
+              : inspectingDisplayName,
+          ]}
           nivelInicial={itemCoords.lvl}
           profundidadeInicial={itemCoords.prof}
           levelLabel={resolvedLevelsConfig.items[itemCoords.lvl - 1]?.identifier}
           depthLabel={resolvedDepthConfig.items[itemCoords.prof - 1]?.identifier}
           itemParaEditar={editingItem}
+          itensParaEditar={editingSlotItems}
           batchCoords={batchCoords}
           availableStocks={!isInspectingOrigin ? availableStocks : []}
           enforceStockLimit={enforceDriveStockLimit}
+        />
+      )}
+
+      {/* Modal de Movimentação entre Posições / Canais / Devolução ao Chão */}
+      {activeObjectId && moveTarget && (
+        <SystemPositionMoveModal
+          isOpen={Boolean(moveTarget)}
+          onClose={() => setMoveTarget(null)}
+          system={system}
+          fromObjectId={activeObjectId}
+          fromChannelCode={
+            currentDriveChannel
+              ? String(currentDriveChannel.code || currentDriveChannel.name || currentDriveChannel.id)
+              : undefined
+          }
+          allObjects={allObjects}
+          target={moveTarget}
+          onSuccess={() => setItemsVersion(v => v + 1)}
         />
       )}
     </div>

@@ -74,11 +74,13 @@ export interface SystemBalanceSnapshot {
   allocatedBySku: Map<string, number>
   originItemsBySku: Map<string, number>
   expectedOriginBySku: Map<string, number>
+  excessAllocatedBySku: Map<string, number>
   descBySku: Map<string, string>
   positionTotalsByObjectId: Map<string, number>
   totalSystemNet: number
   totalOrigin: number
   totalAllocated: number
+  totalExcessAllocated: number
 }
 
 /**
@@ -141,18 +143,23 @@ export function getSystemBalanceSnapshot(
   ])
 
   const expectedOriginBySku = new Map<string, number>()
+  const excessAllocatedBySku = new Map<string, number>()
   let totalSystemNet = 0
   let totalOrigin = 0
   let totalAllocated = 0
+  let totalExcessAllocated = 0
 
   allSkus.forEach((sku) => {
     const net = recordsNetBySku.get(sku) || 0
     const alloc = allocatedBySku.get(sku) || 0
     const expectedOrigin = Math.max(0, net - alloc)
+    const excess = Math.max(0, alloc - net)
     expectedOriginBySku.set(sku, expectedOrigin)
+    if (excess > 0) excessAllocatedBySku.set(sku, excess)
     totalSystemNet += net
     totalAllocated += alloc
     totalOrigin += expectedOrigin
+    totalExcessAllocated += excess
   })
 
   return {
@@ -161,11 +168,13 @@ export function getSystemBalanceSnapshot(
     allocatedBySku,
     originItemsBySku,
     expectedOriginBySku,
+    excessAllocatedBySku,
     descBySku,
     positionTotalsByObjectId,
     totalSystemNet,
     totalOrigin,
     totalAllocated,
+    totalExcessAllocated,
   }
 }
 
@@ -291,6 +300,98 @@ export function syncOriginWithSystemBalance(
 }
 
 /**
+ * Busca TODOS os registros de `universal_records` de um sistema no Supabase com paginação,
+ * garantindo que Registros, Mapeamento e Confronto analisem 100% do mesmo histórico.
+ */
+export async function fetchAllSystemRecordsFromSupabase(
+  system: Pick<BusinessSystem, "id" | "originStorageId" | "originStorageLabel">
+): Promise<SystemStockRecord[] | null> {
+  if (!UUID_REGEX.test(system.id)) return null
+  const collected: Record<string, unknown>[] = []
+  const pageSize = 1000
+  let from = 0
+
+  while (from < 20_000) {
+    const { data: dbRows, error } = await supabase
+      .from("universal_records")
+      .select("*")
+      .eq("system_id", system.id)
+      .order("created_at", { ascending: false })
+      .range(from, from + pageSize - 1)
+
+    if (error) return null
+    if (!Array.isArray(dbRows) || dbRows.length === 0) break
+    collected.push(...(dbRows as Record<string, unknown>[]))
+    if (dbRows.length < pageSize) break
+    from += pageSize
+  }
+
+  return collected.map((row: Record<string, unknown>) => {
+    const meta =
+      row.metadata && typeof row.metadata === "object"
+        ? (row.metadata as Record<string, unknown>)
+        : {}
+    const isEntrada = row.record_type === "entrada"
+    const entVal =
+      meta.entrada !== undefined
+        ? meta.entrada
+        : isEntrada
+        ? Number(row.quantity)
+        : null
+    const saiVal =
+      meta.saida !== undefined
+        ? meta.saida
+        : !isEntrada
+        ? Number(row.quantity)
+        : null
+    const dateStr =
+      typeof meta.data === "string"
+        ? meta.data
+        : typeof row.created_at === "string"
+        ? row.created_at.slice(0, 10)
+        : ""
+
+    return {
+      id: String(row.id),
+      systemId: system.id,
+      sku: String(row.resource_id || ""),
+      description: String(meta.description || row.resource_id || ""),
+      quantity: Number(row.quantity) || 0,
+      data: dateStr,
+      entrada: entVal !== null && entVal !== undefined ? Number(entVal) : null,
+      saida: saiVal !== null && saiVal !== undefined ? Number(saiVal) : null,
+      tipo_avaria: meta.tipo_avaria ? String(meta.tipo_avaria) : "Sem Avaria",
+      turno:
+        meta.turno !== undefined && meta.turno !== null ? Number(meta.turno) : 1,
+      origem: meta.origem ? String(meta.origem) : "Recebimento",
+      transportadora: meta.transportadora ? String(meta.transportadora) : "",
+      nota_fiscal:
+        meta.nota_fiscal !== undefined && meta.nota_fiscal !== null
+          ? (meta.nota_fiscal as string | number)
+          : (row.document_ref as string | null) ?? null,
+      placa: meta.placa ? String(meta.placa) : "",
+      lacre: meta.lacre ? String(meta.lacre) : "",
+      observacao:
+        meta.observacao !== undefined
+          ? String(meta.observacao || "")
+          : String(row.justification || ""),
+      positionLabel:
+        typeof meta.positionLabel === "string"
+          ? meta.positionLabel
+          : system.originStorageLabel || "CHÃO",
+      positionObjectId:
+        typeof row.storage_object_id === "string"
+          ? row.storage_object_id
+          : system.originStorageId,
+      registeredBy: row.responsible ? String(row.responsible) : undefined,
+      registeredAt: String(row.created_at || new Date().toISOString()),
+      isNew: false,
+      isDirty: false,
+    }
+  })
+}
+
+/**
  * Busca registros do Supabase (universal_records) se o sistema tiver UUID válido,
  * atualiza o cache local e reconcilia o Objeto Origem (Chão).
  */
@@ -299,78 +400,8 @@ export async function fetchAndSyncSystemBalances(
 ): Promise<{ records: SystemStockRecord[]; snapshot: SystemBalanceSnapshot }> {
   if (UUID_REGEX.test(system.id)) {
     try {
-      const { data: dbRows, error } = await supabase
-        .from("universal_records")
-        .select("*")
-        .eq("system_id", system.id)
-        .order("created_at", { ascending: false })
-        .limit(500)
-
-      if (!error && Array.isArray(dbRows)) {
-        const mapped: SystemStockRecord[] = dbRows.map((row: Record<string, unknown>) => {
-          const meta =
-            row.metadata && typeof row.metadata === "object"
-              ? (row.metadata as Record<string, unknown>)
-              : {}
-          const isEntrada = row.record_type === "entrada"
-          const entVal =
-            meta.entrada !== undefined
-              ? meta.entrada
-              : isEntrada
-              ? Number(row.quantity)
-              : null
-          const saiVal =
-            meta.saida !== undefined
-              ? meta.saida
-              : !isEntrada
-              ? Number(row.quantity)
-              : null
-          const dateStr =
-            typeof meta.data === "string"
-              ? meta.data
-              : typeof row.created_at === "string"
-              ? row.created_at.slice(0, 10)
-              : ""
-
-          return {
-            id: String(row.id),
-            systemId: system.id,
-            sku: String(row.resource_id || ""),
-            description: String(meta.description || row.resource_id || ""),
-            quantity: Number(row.quantity) || 0,
-            data: dateStr,
-            entrada: entVal !== null && entVal !== undefined ? Number(entVal) : null,
-            saida: saiVal !== null && saiVal !== undefined ? Number(saiVal) : null,
-            tipo_avaria: meta.tipo_avaria ? String(meta.tipo_avaria) : "Sem Avaria",
-            turno:
-              meta.turno !== undefined && meta.turno !== null ? Number(meta.turno) : 1,
-            origem: meta.origem ? String(meta.origem) : "Recebimento",
-            transportadora: meta.transportadora ? String(meta.transportadora) : "",
-            nota_fiscal:
-              meta.nota_fiscal !== undefined && meta.nota_fiscal !== null
-                ? (meta.nota_fiscal as string | number)
-                : (row.document_ref as string | null) ?? null,
-            placa: meta.placa ? String(meta.placa) : "",
-            lacre: meta.lacre ? String(meta.lacre) : "",
-            observacao:
-              meta.observacao !== undefined
-                ? String(meta.observacao || "")
-                : String(row.justification || ""),
-            positionLabel:
-              typeof meta.positionLabel === "string"
-                ? meta.positionLabel
-                : system.originStorageLabel || "CHÃO",
-            positionObjectId:
-              typeof row.storage_object_id === "string"
-                ? row.storage_object_id
-                : system.originStorageId,
-            registeredBy: row.responsible ? String(row.responsible) : undefined,
-            registeredAt: String(row.created_at || new Date().toISOString()),
-            isNew: false,
-            isDirty: false,
-          }
-        })
-
+      const mapped = await fetchAllSystemRecordsFromSupabase(system)
+      if (mapped !== null) {
         systemDataService.replaceRecordsForSystem(system.id, mapped)
         await hydrateSystemItemsFromSupabase(system)
         const snapshot = syncOriginWithSystemBalance(system, mapped)
@@ -459,6 +490,18 @@ export function applyNonOriginPositionChange(
 
   // Garante que a Origem está em dia antes de checar disponibilidade
   const snap = syncOriginWithSystemBalance(system)
+  const targetParticipant = system.participants?.find(
+    (p) => p.storageObjectId === targetObjectId
+  )
+  const targetKey = getSystemPositionKey(system.id, targetObjectId)
+  const sanitizedNextItems = nextItems
+    .filter((it) => normalizeSku(it.sku) !== "" && Number(it.quantidade) > 0)
+    .map((it) => ({
+      ...it,
+      mapeamentoId: targetKey,
+      sku: normalizeSku(it.sku),
+      quantidade: Number(it.quantidade),
+    }))
 
   const prevBySku = new Map<string, number>()
   previousItems.forEach((it) => {
@@ -468,7 +511,7 @@ export function applyNonOriginPositionChange(
   })
 
   const nextBySku = new Map<string, number>()
-  nextItems.forEach((it) => {
+  sanitizedNextItems.forEach((it) => {
     const sku = normalizeSku(it.sku)
     if (!sku) return
     nextBySku.set(sku, (nextBySku.get(sku) || 0) + (Number(it.quantidade) || 0))
@@ -476,12 +519,18 @@ export function applyNonOriginPositionChange(
 
   const allSkus = new Set<string>([...prevBySku.keys(), ...nextBySku.keys()])
 
-  if (enforce) {
-    for (const sku of allSkus) {
-      const prevQty = prevBySku.get(sku) || 0
-      const nextQty = nextBySku.get(sku) || 0
-      const delta = nextQty - prevQty
-      if (delta > 0) {
+  for (const sku of allSkus) {
+    const prevQty = prevBySku.get(sku) || 0
+    const nextQty = nextBySku.get(sku) || 0
+    const delta = nextQty - prevQty
+    if (delta > 0) {
+      if (targetParticipant?.permissions?.allowInbound === false) {
+        return {
+          ok: false,
+          errorMessage: `Esta estrutura (${targetParticipant.storageObjectLabel}) está configurada para bloquear novas entradas de saldo.`,
+        }
+      }
+      if (enforce) {
         const availableInOrigin = snap.expectedOriginBySku.get(sku) || 0
         if (delta > availableInOrigin) {
           return {
@@ -490,14 +539,20 @@ export function applyNonOriginPositionChange(
           }
         }
       }
+    } else if (delta < 0) {
+      if (targetParticipant?.permissions?.allowReturnToOrigin === false) {
+        return {
+          ok: false,
+          errorMessage: `Esta estrutura (${targetParticipant.storageObjectLabel}) está bloqueada para devolução direta ao Chão (Origem).`,
+        }
+      }
     }
   }
 
   // Persiste os itens da posição destino e reconcilia a Origem automaticamente
-  const targetKey = getSystemPositionKey(system.id, targetObjectId)
   const others = getLocalItems().filter((it) => it.mapeamentoId !== targetKey)
-  saveLocalItems([...others, ...nextItems])
-  persistPositionItemsToSupabase(targetKey, nextItems, system.workspaceId).catch(() => {})
+  saveLocalItems([...others, ...sanitizedNextItems])
+  persistPositionItemsToSupabase(targetKey, sanitizedNextItems, system.workspaceId).catch(() => {})
 
   // Atualiza a Origem (abate o que entrou na posição ou devolve o que saiu dela)
   syncOriginWithSystemBalance(system)
@@ -538,45 +593,114 @@ export function applyNonOriginPositionChange(
 }
 
 /**
- * Move quantidade de um SKU entre duas posições do mesmo sistema
- * (ex: Origem -> Drive-In, Drive-In -> Origem, ou Posição A -> Posição B).
+ * Move quantidade de um SKU entre duas posições (ou canais diferentes) do mesmo sistema
+ * (ex: Origem -> Drive-In/Canal, Drive-In -> Origem, Posição A -> Posição B, Canal 1 -> Canal 2).
  */
 export function moveSkuBetweenSystemPositions(params: {
   system: BusinessSystem
   fromObjectId: string
   toObjectId: string
   toPositionLabel: string
+  fromChannelCode?: string
+  toChannelCode?: string
+  isTargetCompartment?: boolean
   sourceItem: MapeamentoItem
   quantityToMove: number
   targetLevel?: number
   targetDepth?: number
+  preservePalletId?: boolean
 }): { ok: true } | { ok: false; errorMessage: string } {
   const {
     system,
     fromObjectId,
     toObjectId,
     toPositionLabel,
+    fromChannelCode,
+    toChannelCode,
+    isTargetCompartment = false,
     sourceItem,
     quantityToMove,
     targetLevel = 1,
     targetDepth = 1,
+    preservePalletId = false,
   } = params
 
-  if (fromObjectId === toObjectId) {
-    return { ok: false, errorMessage: "Selecione uma posição de destino diferente da origem." }
+  const isIntraDriveChannelMove =
+    fromObjectId === toObjectId &&
+    Boolean(toChannelCode) &&
+    String(fromChannelCode || sourceItem.posicao || "").trim() !== String(toChannelCode).trim()
+
+  if (fromObjectId === toObjectId && !isIntraDriveChannelMove) {
+    return {
+      ok: false,
+      errorMessage: "Selecione uma posição ou canal de destino diferente da origem.",
+    }
   }
+
+  const originObjectId = getOriginObjectId(system)
+  const srcParticipant = system.participants?.find((p) => p.storageObjectId === fromObjectId)
+  const dstParticipant = system.participants?.find((p) => p.storageObjectId === toObjectId)
+  const isFromOrigin = Boolean(originObjectId && originObjectId === fromObjectId)
+  const isToOrigin = Boolean(originObjectId && originObjectId === toObjectId)
+
+  if (!isFromOrigin && srcParticipant?.permissions?.allowOutbound === false) {
+    return {
+      ok: false,
+      errorMessage: `A estrutura de origem (${srcParticipant.storageObjectLabel}) está bloqueada para retiradas/saídas.`,
+    }
+  }
+  if (!isToOrigin && dstParticipant?.permissions?.allowInbound === false) {
+    return {
+      ok: false,
+      errorMessage: `A estrutura de destino (${dstParticipant.storageObjectLabel}) está bloqueada para recebimento de saldo.`,
+    }
+  }
+  if (isToOrigin && !isFromOrigin && srcParticipant?.permissions?.allowReturnToOrigin === false) {
+    return {
+      ok: false,
+      errorMessage: `A estrutura de origem (${srcParticipant.storageObjectLabel}) não permite devolução direta ao Chão (Origem).`,
+    }
+  }
+
   const availableInSource = Number(sourceItem.quantidade) || 0
-  if (quantityToMove <= 0 || quantityToMove > availableInSource) {
+  if (!Number.isFinite(quantityToMove) || quantityToMove <= 0 || quantityToMove > availableInSource) {
     return {
       ok: false,
       errorMessage: `Quantidade inválida para movimentação (máximo disponível no item: ${availableInSource} un.).`,
     }
   }
 
+  const sku = normalizeSku(sourceItem.sku)
+  if (!sku) {
+    return { ok: false, errorMessage: "Item de origem sem SKU válido." }
+  }
+
+  const isControlRequired =
+    system.systemStyle !== "aberto" && system.defaultControlMode !== "livre"
+
+  if (isFromOrigin && isControlRequired) {
+    const snap = syncOriginWithSystemBalance(system)
+    const liveAvail = snap.expectedOriginBySku.get(sku) || 0
+    if (quantityToMove > liveAvail) {
+      return {
+        ok: false,
+        errorMessage: `Saldo insuficiente no Chão (Origem) para ${sku}. Disponível na Origem: ${liveAvail} un. · Solicitado: ${quantityToMove} un.`,
+      }
+    }
+  }
+
   const fromKey = getSystemPositionKey(system.id, fromObjectId)
   const toKey = getSystemPositionKey(system.id, toObjectId)
   const allItems = getLocalItems()
+  const sourceExists = allItems.some((it) => it.id === sourceItem.id && it.mapeamentoId === fromKey)
+  if (!sourceExists) {
+    return { ok: false, errorMessage: "Item de origem não encontrado ou já foi movimentado." }
+  }
+
   const now = new Date().toISOString()
+  const normalizedLevel = isTargetCompartment ? 0 : Math.max(1, Math.floor(Number(targetLevel) || 1))
+  const normalizedDepth = isTargetCompartment ? 0 : Math.max(1, Math.floor(Number(targetDepth) || 1))
+  const persistedPosicao = String(toChannelCode || toPositionLabel || toObjectId).trim()
 
   const updatedAll: MapeamentoItem[] = []
   for (const it of allItems) {
@@ -593,13 +717,13 @@ export function moveSkuBetweenSystemPositions(params: {
   const newTargetItem: MapeamentoItem = {
     id: `item_mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     mapeamentoId: toKey,
-    posicao: toPositionLabel,
-    nivel: targetLevel,
-    profundidade: targetDepth,
-    sku: normalizeSku(sourceItem.sku),
+    posicao: persistedPosicao,
+    nivel: normalizedLevel,
+    profundidade: normalizedDepth,
+    sku,
     descricao: sourceItem.descricao || "Item Movimentado",
     quantidade: quantityToMove,
-    idPalete: undefined,
+    idPalete: preservePalletId && quantityToMove === availableInSource ? sourceItem.idPalete : undefined,
     customValues: { ...(sourceItem.customValues || {}) },
     criadoEm: now,
     atualizadoEm: now,
@@ -613,11 +737,14 @@ export function moveSkuBetweenSystemPositions(params: {
     updatedAll.filter((it) => it.mapeamentoId === fromKey),
     system.workspaceId
   ).catch(() => {})
-  persistPositionItemsToSupabase(
-    toKey,
-    updatedAll.filter((it) => it.mapeamentoId === toKey),
-    system.workspaceId
-  ).catch(() => {})
+
+  if (toKey !== fromKey) {
+    persistPositionItemsToSupabase(
+      toKey,
+      updatedAll.filter((it) => it.mapeamentoId === toKey),
+      system.workspaceId
+    ).catch(() => {})
+  }
 
   // Garante consistência da Origem
   syncOriginWithSystemBalance(system)
@@ -629,13 +756,13 @@ export function moveSkuBetweenSystemPositions(params: {
       .insert({
         workspace_id: wsUuid,
         system_id: system.id,
-        resource_id: normalizeSku(sourceItem.sku),
+        resource_id: sku,
         from_storage_id: fromObjectId,
         to_storage_id: toObjectId,
         quantity: quantityToMove,
         unit: "un",
         pallet_id: sourceItem.idPalete || null,
-        justification: `Movimentação entre posições (${sourceItem.posicao} -> ${toPositionLabel})`,
+        justification: `Movimentação entre posições (${sourceItem.posicao} -> ${toPositionLabel || persistedPosicao})`,
       })
       .then(({ error }) => {
         if (error) {
@@ -643,6 +770,188 @@ export function moveSkuBetweenSystemPositions(params: {
         }
       })
 
+    syncSupabaseUniversalBalances(system).catch(() => {})
+  }
+
+  return { ok: true }
+}
+
+/**
+ * Move um Palete Agrupado / MIX completo (vários SKUs juntos) entre posições ou canais
+ * preservando sua composição MIX e registrando movimentação no Supabase.
+ */
+export function movePalletGroupBetweenSystemPositions(params: {
+  system: BusinessSystem
+  fromObjectId: string
+  toObjectId: string
+  toPositionLabel: string
+  fromChannelCode?: string
+  toChannelCode?: string
+  isTargetCompartment?: boolean
+  sourceItems: MapeamentoItem[]
+  targetLevel?: number
+  targetDepth?: number
+}): { ok: true } | { ok: false; errorMessage: string } {
+  const {
+    system,
+    fromObjectId,
+    toObjectId,
+    toPositionLabel,
+    fromChannelCode,
+    toChannelCode,
+    isTargetCompartment = false,
+    sourceItems,
+    targetLevel = 1,
+    targetDepth = 1,
+  } = params
+
+  if (!sourceItems || sourceItems.length === 0) {
+    return { ok: false, errorMessage: "Nenhum item selecionado para movimentar o palete." }
+  }
+
+  const isIntraDriveChannelMove =
+    fromObjectId === toObjectId &&
+    Boolean(toChannelCode) &&
+    String(fromChannelCode || sourceItems[0]?.posicao || "").trim() !== String(toChannelCode).trim()
+
+  if (fromObjectId === toObjectId && !isIntraDriveChannelMove) {
+    return {
+      ok: false,
+      errorMessage: "Selecione uma posição ou canal de destino diferente da origem.",
+    }
+  }
+
+  const originObjectId = getOriginObjectId(system)
+  const srcParticipant = system.participants?.find((p) => p.storageObjectId === fromObjectId)
+  const dstParticipant = system.participants?.find((p) => p.storageObjectId === toObjectId)
+  const isFromOrigin = Boolean(originObjectId && originObjectId === fromObjectId)
+  const isToOrigin = Boolean(originObjectId && originObjectId === toObjectId)
+
+  if (!isFromOrigin && srcParticipant?.permissions?.allowOutbound === false) {
+    return {
+      ok: false,
+      errorMessage: `A estrutura de origem (${srcParticipant.storageObjectLabel}) está bloqueada para retiradas/saídas.`,
+    }
+  }
+  if (!isToOrigin && dstParticipant?.permissions?.allowInbound === false) {
+    return {
+      ok: false,
+      errorMessage: `A estrutura de destino (${dstParticipant.storageObjectLabel}) está bloqueada para recebimento de saldo.`,
+    }
+  }
+  if (isToOrigin && !isFromOrigin && srcParticipant?.permissions?.allowReturnToOrigin === false) {
+    return {
+      ok: false,
+      errorMessage: `A estrutura de origem (${srcParticipant.storageObjectLabel}) não permite devolução direta ao Chão (Origem).`,
+    }
+  }
+
+  const fromKey = getSystemPositionKey(system.id, fromObjectId)
+  const toKey = getSystemPositionKey(system.id, toObjectId)
+  const allItems = getLocalItems()
+  const sourceIds = new Set(sourceItems.map((it) => it.id))
+  const foundSourceItems = allItems.filter(
+    (it) => it.mapeamentoId === fromKey && sourceIds.has(it.id)
+  )
+
+  if (foundSourceItems.length === 0) {
+    return { ok: false, errorMessage: "Itens do palete não encontrados na origem." }
+  }
+
+  const isControlRequired =
+    system.systemStyle !== "aberto" && system.defaultControlMode !== "livre"
+
+  if (isFromOrigin && isControlRequired) {
+    const snap = syncOriginWithSystemBalance(system)
+    const reqBySku = new Map<string, number>()
+    foundSourceItems.forEach((it) => {
+      const k = normalizeSku(it.sku)
+      if (!k) return
+      reqBySku.set(k, (reqBySku.get(k) || 0) + (Number(it.quantidade) || 0))
+    })
+    for (const [skuKey, reqQty] of reqBySku.entries()) {
+      const liveAvail = snap.expectedOriginBySku.get(skuKey) || 0
+      if (reqQty > liveAvail) {
+        return {
+          ok: false,
+          errorMessage: `Saldo insuficiente no Chão (Origem) para ${skuKey}. Disponível: ${liveAvail} un. · Solicitado: ${reqQty} un.`,
+        }
+      }
+    }
+  }
+
+  const now = new Date().toISOString()
+  const normalizedLevel = isTargetCompartment ? 0 : Math.max(1, Math.floor(Number(targetLevel) || 1))
+  const normalizedDepth = isTargetCompartment ? 0 : Math.max(1, Math.floor(Number(targetDepth) || 1))
+  const persistedPosicao = String(toChannelCode || toPositionLabel || toObjectId).trim()
+
+  const existingGroupId = foundSourceItems.find((it) => it.idPalete)?.idPalete
+  const targetPalletId =
+    foundSourceItems.length > 1
+      ? existingGroupId || `MIX-${Math.random().toString(36).substring(2, 6).toUpperCase()}`
+      : existingGroupId
+
+  const remainingAll = allItems.filter(
+    (it) => !(it.mapeamentoId === fromKey && sourceIds.has(it.id))
+  )
+
+  const movedItems: MapeamentoItem[] = foundSourceItems.map((src, idx) => ({
+    ...src,
+    id: `item_mov_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    mapeamentoId: toKey,
+    posicao: persistedPosicao,
+    nivel: normalizedLevel,
+    profundidade: normalizedDepth,
+    sku: normalizeSku(src.sku),
+    quantidade: Number(src.quantidade) || 0,
+    idPalete: targetPalletId,
+    customValues: { ...(src.customValues || {}) },
+    criadoEm: src.criadoEm || now,
+    atualizadoEm: now,
+  }))
+
+  const updatedAll = [...remainingAll, ...movedItems]
+  saveLocalItems(updatedAll)
+
+  persistPositionItemsToSupabase(
+    fromKey,
+    updatedAll.filter((it) => it.mapeamentoId === fromKey),
+    system.workspaceId
+  ).catch(() => {})
+
+  if (toKey !== fromKey) {
+    persistPositionItemsToSupabase(
+      toKey,
+      updatedAll.filter((it) => it.mapeamentoId === toKey),
+      system.workspaceId
+    ).catch(() => {})
+  }
+
+  syncOriginWithSystemBalance(system)
+
+  if (UUID_REGEX.test(system.id)) {
+    const wsUuid = toWorkspaceUuid(system.workspaceId)
+    movedItems.forEach((mv) => {
+      if (!mv.sku || mv.quantidade <= 0) return
+      supabase
+        .from("universal_movements")
+        .insert({
+          workspace_id: wsUuid,
+          system_id: system.id,
+          resource_id: mv.sku,
+          from_storage_id: fromObjectId,
+          to_storage_id: toObjectId,
+          quantity: mv.quantidade,
+          unit: "un",
+          pallet_id: targetPalletId || null,
+          justification: `Movimentação de palete${targetPalletId ? ` (${targetPalletId})` : ""} (${foundSourceItems[0]?.posicao || fromObjectId} -> ${toPositionLabel || persistedPosicao})`,
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.warn("Aviso ao registrar universal_movements:", error.message)
+          }
+        })
+    })
     syncSupabaseUniversalBalances(system).catch(() => {})
   }
 

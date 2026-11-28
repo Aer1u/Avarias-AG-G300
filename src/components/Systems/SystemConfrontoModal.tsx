@@ -28,7 +28,7 @@ import {
   RefreshCw,
 } from "lucide-react"
 import { systemDataService } from "./systemDataService"
-import { supabase } from "@/lib/supabase"
+import { fetchAllSystemRecordsFromSupabase } from "./systemBalanceService"
 import { isOpenSystem, getMappedStockRecordsForSystem } from "@/lib/systemVisuals"
 import { hydrateSystemItemsFromSupabase } from "@/lib/workspaceItemsSync"
 import { ITEMS_UPDATED_EVENT } from "@/lib/driveOccupancy"
@@ -108,46 +108,12 @@ export default function SystemConfrontoModal({
 
     const fetchSystemRecords = async () => {
       load()
+      await hydrateSystemItemsFromSupabase(system)
       if (UUID_REGEX.test(system.id)) {
         try {
-          const { data: dbRows, error } = await supabase
-            .from("universal_records")
-            .select("*")
-            .eq("system_id", system.id)
-            .order("created_at", { ascending: false })
-            .limit(300)
-
+          const mapped = await fetchAllSystemRecordsFromSupabase(system)
           if (!active) return
-          if (!error && Array.isArray(dbRows)) {
-            const mapped: SystemStockRecord[] = (dbRows as Array<Record<string, unknown>>).map((row) => {
-              const meta =
-                row.metadata && typeof row.metadata === "object"
-                  ? (row.metadata as Record<string, unknown>)
-                  : {}
-              const isEntrada = row.record_type === "entrada"
-              const entVal =
-                meta.entrada !== undefined
-                  ? meta.entrada
-                  : isEntrada
-                  ? Number(row.quantity)
-                  : null
-              const saiVal =
-                meta.saida !== undefined
-                  ? meta.saida
-                  : !isEntrada
-                  ? Number(row.quantity)
-                  : null
-              return {
-                id: String(row.id),
-                systemId: system.id,
-                sku: String(row.resource_id || ""),
-                description: String(meta.description || row.resource_id || ""),
-                quantity: Number(row.quantity) || 0,
-                entrada: entVal !== null && entVal !== undefined ? Number(entVal) : null,
-                saida: saiVal !== null && saiVal !== undefined ? Number(saiVal) : null,
-                registeredAt: String(row.created_at || new Date().toISOString()),
-              }
-            })
+          if (mapped !== null) {
             setSystemRecords(mapped)
             systemDataService.replaceRecordsForSystem(system.id, mapped)
             return

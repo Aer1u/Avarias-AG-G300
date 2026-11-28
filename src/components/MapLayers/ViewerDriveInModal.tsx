@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { MapPin, Printer, X, AlertCircle, Package, Box } from "lucide-react"
+import { MapPin, X, AlertCircle, Package } from "lucide-react"
 import type { MapObject } from "../MapLibrary/types"
 import type { DimensionConfig } from "../MapLibrary/dimensionsTypes"
 import {
@@ -22,6 +22,7 @@ import { MapeamentoDriveInGrid } from "@/components/mapeamentos/MapeamentoDriveI
 import { MapeamentoItemModal } from "@/components/mapeamentos/MapeamentoItemModal"
 import CompartmentRelationView from "./CompartmentRelationView"
 import DriveIn3DPreviewFrame from "./DriveIn3DPreviewFrame"
+import SystemPositionMoveModal, { type MoveTargetPayload } from "../Systems/SystemPositionMoveModal"
 import { useSystemStore } from "../Systems/useSystemStore"
 import {
   getLocalItems,
@@ -32,7 +33,6 @@ import {
 import {
   fetchAndSyncSystemBalances,
   getOriginObjectId,
-  getSystemBalanceSnapshot,
   getAvailableStocksFromOrigin,
   applyNonOriginPositionChange,
   syncSupabaseUniversalBalances,
@@ -101,6 +101,7 @@ export default function ViewerDriveInModal({
     prof: 1,
   })
   const [batchCoords, setBatchCoords] = useState<{ lvl: number; prof: number }[] | null>(null)
+  const [moveTarget, setMoveTarget] = useState<MoveTargetPayload | null>(null)
   const [channelOverride, setChannelOverride] = useState<{
     objectId: string
     initialKey: string
@@ -187,11 +188,7 @@ export default function ViewerDriveInModal({
       if (chanMode === "livre") {
         return { linkedSystem: undefined, linkedParticipant: undefined, channelForceFree: true }
       }
-
-      // 3) Canal explicitamente configurado como "vinculado_saldo" sem sistema selecionado: não herda o sistema geral do Drive-In
-      if (chanMode === "vinculado_saldo") {
-        return { linkedSystem: undefined, linkedParticipant: undefined, channelForceFree: true }
-      }
+      // 3) Se chanMode === "vinculado_saldo" sem chanSysRef próprio, herda o sistema geral do Drive-In abaixo
     }
 
     // Fallback para configuração geral do Drive-In / Objeto
@@ -241,6 +238,7 @@ export default function ViewerDriveInModal({
     setEditingItem(null)
     setEditingSlotItems(null)
     setBatchCoords(null)
+    setMoveTarget(null)
     setChannelOverride(null)
     onClose()
   }, [onClose])
@@ -427,12 +425,6 @@ export default function ViewerDriveInModal({
     object,
     linkedParticipant,
   ])
-
-  const balanceSnapshot = useMemo(() => {
-    void itemsVersion
-    if (!linkedSystem || isLinkedOpenSystem) return null
-    return getSystemBalanceSnapshot(linkedSystem)
-  }, [linkedSystem, isLinkedOpenSystem, itemsVersion])
 
   const availableStocks = useMemo(() => {
     void itemsVersion
@@ -739,99 +731,6 @@ export default function ViewerDriveInModal({
 
               {/* Direita: Ações */}
               <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  title="Imprimir Mapa de Mapeamento"
-                  className="px-3 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition-colors border bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700 text-xs font-semibold"
-                >
-                  <Printer size={14} />
-                  <span className="hidden sm:inline">Imprimir Mapa</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-
-            {/* ── CORPO ROLLABLE (idêntico ao Mapeamento de Posições) + PRÉVIA 3D ──────── */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-4">
-              {/* Barra de Conservação de Saldo / Sistema Livre */}
-              {!isCompartment && linkedSystem && !isLinkedOpenSystem && balanceSnapshot && (
-                <div className="mb-3 px-4 py-2 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="flex flex-wrap items-center gap-3 font-mono">
-                    <span className="text-slate-300">
-                      Entradas - Saídas ={" "}
-                      <strong className="text-emerald-400">{balanceSnapshot.totalSystemNet} un.</strong>
-                    </span>
-                    <span className="text-slate-600">|</span>
-                    <span className="text-amber-300">
-                      Disponível no Chão (Origem): <strong>{balanceSnapshot.totalOrigin} un.</strong>
-                    </span>
-                    <span className="text-blue-300">
-                      Alocado em Posições: <strong>{balanceSnapshot.totalAllocated} un.</strong>
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-slate-400">
-                    {enforceStockLimit
-                      ? "Alocações consomem saldo do Chão; remoções devolvem ao Chão"
-                      : "Modo livre (sem bloqueio de saldo)"}
-                  </span>
-                </div>
-              )}
-
-              {!isCompartment && linkedSystem && isLinkedOpenSystem && (
-                <div
-                  className="mb-3 px-4 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[11px]"
-                  style={{
-                    backgroundColor: `${linkedSystem.color}12`,
-                    borderColor: `${linkedSystem.color}40`,
-                  }}
-                >
-                  <span className="text-slate-200 font-medium flex items-center gap-2">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: linkedSystem.color }}
-                    />
-                    <span>
-                      <strong>{linkedSystem.name}</strong> ({linkedSystem.code}) — Sistema Livre sem registro de saldo
-                    </span>
-                  </span>
-                  <span className="text-[10px] text-emerald-300 font-semibold">
-                    Lançamento direto nas posições · Alimenta o Confronto
-                  </span>
-                </div>
-              )}
-
-              {balanceError && (
-                <div className="mb-3 flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">
-                  <span className="flex items-center gap-2">
-                    <AlertCircle size={14} className="text-rose-400 shrink-0" />
-                    <span>{balanceError}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setBalanceError("")}
-                    className="text-rose-300 hover:text-white"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )}
-
-              {/* Sub-cabeçalho da Posição (idêntico ao SystemMappingModal) */}
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <Box size={13} className={isCompartment ? "text-amber-400" : "text-blue-400"} />
-                  {isCompartment
-                    ? "Espaço Aberto — Armazenamento sem nível ou profundidade"
-                    : `Canal de Armazenamento — ${levelCount} Nível(is) · Capacidade: ${capacity} posições`}
-                </span>
                 {isAdmin ? (
                   <button
                     type="button"
@@ -850,7 +749,34 @@ export default function ViewerDriveInModal({
                     🔒 Modo Visualização
                   </span>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                >
+                  <X size={18} />
+                </button>
               </div>
+            </div>
+
+            {/* ── CORPO ROLLABLE (idêntico ao Mapeamento de Posições) + PRÉVIA 3D ──────── */}
+            <div className="flex-1 overflow-y-auto custom-scrollbar p-4">
+              {balanceError && (
+                <div className="mb-3 flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">
+                  <span className="flex items-center gap-2">
+                    <AlertCircle size={14} className="text-rose-400 shrink-0" />
+                    <span>{balanceError}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBalanceError("")}
+                    className="text-rose-300 hover:text-white"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
 
               {/* Seletor de Canais do Drive-In (apenas canais do mesmo sistema) */}
               {!isCompartment && (() => {
@@ -948,7 +874,27 @@ export default function ViewerDriveInModal({
                     onEditSlot={handleEditSlot}
                     onDeleteItem={handleDeleteItem}
                     onSwapItems={handleSwapItems}
-                    isLoggedIn={isAdmin}
+                    onMoveItem={
+                      linkedSystem && isAdmin && isEditMode
+                        ? (item) => {
+                            setBalanceError("")
+                            setMoveTarget({ mode: "item", item })
+                          }
+                        : undefined
+                    }
+                    onMoveSlot={
+                      linkedSystem && isAdmin && isEditMode
+                        ? (slotItems) => {
+                            setBalanceError("")
+                            setMoveTarget({
+                              mode: "pallet",
+                              items: slotItems,
+                              label: slotItems.find((i) => i.idPalete)?.idPalete,
+                            })
+                          }
+                        : undefined
+                    }
+                    isLoggedIn={isAdmin && isEditMode}
                     sidePreview={
                       <LocalErrorBoundary compact fallbackTitle="Prévia 3D indisponível">
                         <DriveIn3DPreviewFrame
@@ -990,6 +936,20 @@ export default function ViewerDriveInModal({
           batchCoords={batchCoords}
           availableStocks={!isOriginObject ? availableStocks : []}
           enforceStockLimit={enforceStockLimit}
+        />
+      )}
+
+      {/* Modal de Movimentação entre Posições / Canais / Devolução ao Chão */}
+      {linkedSystem && object && moveTarget && (
+        <SystemPositionMoveModal
+          isOpen={Boolean(moveTarget)}
+          onClose={() => setMoveTarget(null)}
+          system={linkedSystem}
+          fromObjectId={object.id}
+          fromChannelCode={currentChannel ? String(currentChannel.code || currentChannel.name || currentChannel.id) : undefined}
+          allObjects={allObjects}
+          target={moveTarget}
+          onSuccess={() => setItemsVersion((v) => v + 1)}
         />
       )}
     </>

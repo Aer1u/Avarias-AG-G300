@@ -1574,13 +1574,14 @@ export default function ViewerNavigationSidebar({
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span
-                                      className={`font-mono text-xs font-bold ${
+                                      className={`text-xs font-bold ${
                                         isChanDimmed
                                           ? "text-slate-500"
                                           : "text-white group-hover:text-blue-300"
                                       }`}
+                                      title={chan.code}
                                     >
-                                      {chan.code}
+                                      {chan.name?.trim() || chan.code}
                                     </span>
                                     {chanSys && (
                                       <span
@@ -1608,11 +1609,6 @@ export default function ViewerNavigationSidebar({
                                       </span>
                                     )}
                                   </div>
-                                  {chan.name && (
-                                    <span className="text-[10px] text-slate-400 block truncate">
-                                      {chan.name}
-                                    </span>
-                                  )}
                                 </div>
                               </div>
                               <span
