@@ -279,6 +279,21 @@ const processHistoryMovements = (historicoRaw: any[] = [], period: "hoje" | "sem
     };
 };
 
+const isFloorPosition = (pos?: string | null): boolean => {
+  const p = String(pos || "").trim().toLowerCase();
+  return (
+    p === "" ||
+    p === "chão" ||
+    p === "chao" ||
+    p === "s/p" ||
+    p === "não informado" ||
+    p === "nao informado" ||
+    p === "-" ||
+    p.startsWith("chão") ||
+    p.startsWith("chao")
+  );
+};
+
 const calculateStatsFromData = (allData: any[], processedHistory: any) => {
     const { 
       registrosBySku, regCountBySku, regIncidenceBySku, allSkuBalance, absoluteSkusSet,
@@ -295,40 +310,34 @@ const calculateStatsFromData = (allData: any[], processedHistory: any) => {
     
     // 4. Process Current Mapping (How much of the total is stored)
     allData.forEach(item => {
-      const sku = String(item.produto || "").trim().toUpperCase()
+      const sku = String(item.produto || item.sku || item['Código'] || "").trim().toUpperCase()
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      if (!sku || sku === "-" || sku === "nan") return;
+      if (!sku || sku === "-" || sku === "NAN") return;
 
       const total = Number(item.quantidade_total) || 0;
       skuMap.set(sku, (skuMap.get(sku) || 0) + total);
       frequencyMap[sku] = (frequencyMap[sku] || 0) + 1;
       if (Number(item.qtd_molhado) > 0) molhFrequencyMap[sku] = (molhFrequencyMap[sku] || 0) + 1;
 
-      if (item.is_unallocated_source) {
+      if (item.is_unallocated_source || isFloorPosition(item.posicao)) {
         chaoBySku.set(sku, (chaoBySku.get(sku) || 0) + total);
       } else {
         mappedDriveInBySku.set(sku, (mappedDriveInBySku.get(sku) || 0) + total);
       }
     });
 
-    // 5. Compute Final Availability and Registration Divergences
+    // 5. Compute Final Availability strictly from actual Chão stock and Registration Divergences
     const unregisteredPositions = new Set<string>();
     allData.forEach(item => {
       if (item.is_unregistered) unregisteredPositions.add(item.posicao);
     });
 
-    const allSkus = new Set([...registrosBySku.keys(), ...chaoBySku.keys(), ...mappedDriveInBySku.keys()]);
-    const divergences = Array.from(allSkus).map(sku => {
-      const systemTotal = registrosBySku.get(sku) || 0;
-      const inChao = chaoBySku.get(sku) || 0;
-      const mappedDriveIn = mappedDriveInBySku.get(sku) || 0;
-      const totalAvailable = Math.max(inChao, systemTotal - mappedDriveIn);
-
-      return {
+    const divergences = Array.from(chaoBySku.entries())
+      .map(([sku, inChao]) => ({
         produto: sku,
-        available: totalAvailable
-      };
-    }).filter(d => d.available > 0);
+        available: Math.max(0, inChao)
+      }))
+      .filter(d => d.available > 0);
 
     // Use absolute balance (allSkuBalance) for pendências and divergenciasLupa (Lupa)
     // Pendências: Total Registrado (qty) > Mapeado (qty) - temos registro, mas falta o físico
@@ -552,8 +561,15 @@ function DashboardPage() {
     for (const change of pendingChanges) {
       const id = String(change.payload?.id || change.id);
       if (change.type === 'ADD') {
+        const pos = String(change.payload?.posicao ?? change.payload?.['Posição'] ?? '').trim();
+        const skuVal = String(change.payload?.produto ?? change.payload?.sku ?? change.payload?.['Código'] ?? '').trim();
+        const qtyVal = Number(change.payload?.quantidade_total ?? change.payload?.['Quantidade'] ?? 0) || 0;
         adds.push({
           ...change.payload,
+          produto: skuVal,
+          posicao: pos || 'S/P',
+          quantidade_total: qtyVal,
+          is_unallocated_source: isFloorPosition(pos),
           classificacao: extractRowClassificacao(change.payload),
         });
       } else if (change.type === 'DELETE') {
@@ -569,6 +585,11 @@ function DashboardPage() {
         const update = updatesMap.get(String(item.id));
         if (!update) return item;
         const merged = { ...item, ...update };
+        const nextPos = String(merged.posicao ?? merged['Posição'] ?? '').trim();
+        if (nextPos) {
+          merged.posicao = nextPos;
+          merged.is_unallocated_source = isFloorPosition(nextPos);
+        }
         if ('classificacao' in update) {
           merged.classificacao = extractRowClassificacao(update);
         }
@@ -586,8 +607,81 @@ function DashboardPage() {
   const globalStats = useMemo(() => calculateStatsFromData(effectiveData, processedHistoryGlobal), [effectiveData, processedHistoryGlobal]);
 
   const effectiveDivergences = useMemo(() => {
-    return stats.divergences || [];
-  }, [stats.divergences]);
+    const baseList = stats.divergences || [];
+    if (pendingChanges.length === 0) return baseList;
+
+    const normSkuKey = (s: string) =>
+      String(s || "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const normSkuCompact = (s: string) => normSkuKey(s).replace(/[\s\-_]/g, "");
+
+    const byCompact = new Map<string, { produto: string; available: number }>();
+    for (const item of baseList) {
+      const compact = normSkuCompact(item.produto);
+      if (!compact) continue;
+      const existing = byCompact.get(compact);
+      if (existing) {
+        existing.available += Number(item.available) || 0;
+      } else {
+        byCompact.set(compact, { produto: item.produto, available: Number(item.available) || 0 });
+      }
+    }
+
+    const dataById = new Map<string, Record<string, unknown>>();
+    for (const row of data) {
+      if (row?.id !== undefined && row?.id !== null) {
+        dataById.set(String(row.id), row);
+      }
+    }
+
+    const applyDelta = (rawSku: string, delta: number) => {
+      const skuDisplay = normSkuKey(rawSku);
+      const compact = normSkuCompact(rawSku);
+      if (!compact || !delta) return;
+      const cur = byCompact.get(compact);
+      if (cur) {
+        cur.available += delta;
+      } else {
+        byCompact.set(compact, { produto: skuDisplay, available: delta });
+      }
+    };
+
+    for (const change of pendingChanges) {
+      if (change.type === 'ADD') {
+        const targetPos = String(change.payload?.['Posição'] ?? change.payload?.posicao ?? '').trim();
+        if (!isFloorPosition(targetPos) && targetPos.toLowerCase() !== 'retrabalho') {
+          const sku = String(change.payload?.['Código'] ?? change.payload?.produto ?? change.payload?.sku ?? '');
+          const qty = Number(change.payload?.['Quantidade'] ?? change.payload?.quantidade_total ?? 0) || 0;
+          if (qty > 0) applyDelta(sku, -qty);
+        }
+      } else if (change.type === 'DELETE') {
+        const origRow = dataById.get(String(change.payload?.id ?? change.id));
+        const sourcePos = String(origRow?.posicao ?? change.audit?.posicao ?? '').trim();
+        const targetPos = String(change.targetPosition ?? change.payload?.targetPosition ?? 'Retrabalho').trim();
+        if (!isFloorPosition(sourcePos) && isFloorPosition(targetPos)) {
+          const sku = String(change.payload?.['Código'] ?? change.payload?.sku ?? change.audit?.sku ?? origRow?.produto ?? '');
+          const qty = Number(change.payload?.['Quantidade'] ?? change.payload?.quantidade_total ?? change.audit?.quantidade ?? 0) || 0;
+          if (qty > 0) applyDelta(sku, qty);
+        }
+      } else if (change.type === 'UPDATE') {
+        const origRow = dataById.get(String(change.payload?.id ?? change.id));
+        const pos = String(change.payload?.['Posição'] ?? change.payload?.posicao ?? origRow?.posicao ?? change.audit?.posicao ?? '').trim();
+        if (!isFloorPosition(pos) && pos.toLowerCase() !== 'retrabalho') {
+          const rawNew = change.payload?.['Quantidade'] ?? change.payload?.quantidade_total;
+          if (rawNew !== undefined && rawNew !== null && !isNaN(Number(rawNew))) {
+            const newQty = Number(rawNew);
+            const oldQty = Number(change.audit?.quantidade_anterior ?? origRow?.quantidade_total ?? newQty);
+            const diff = newQty - oldQty;
+            if (diff !== 0) {
+              const sku = String(change.payload?.['Código'] ?? change.payload?.sku ?? change.audit?.sku ?? origRow?.produto ?? '');
+              applyDelta(sku, -diff);
+            }
+          }
+        }
+      }
+    }
+
+    return Array.from(byCompact.values()).filter((d) => d.available > 0);
+  }, [stats.divergences, pendingChanges, data]);
 
   const surplusDivergences = useMemo(() =>
     effectiveDivergences.filter((d: any) => d.diff > 0 || d.available > 0) || [],
@@ -1719,7 +1813,7 @@ function DashboardPage() {
           observacao_pos: p['Observação'] || '',
           nivel_pos: p['Nível'],
           prof_pos: p['Profundidade'],
-          is_unallocated_source: !id || id === 'S/P' || id.toUpperCase() === 'CHÃO' || id.toUpperCase() === 'CHÃO'
+          is_unallocated_source: isFloorPosition(id)
         });
       });
 
@@ -1731,8 +1825,8 @@ function DashboardPage() {
           capacidade: 0,
           status: 'Aberto',
           observacao_pos: '',
-          is_unallocated_source: !posId || posId === 'S/P' || posId.toUpperCase() === 'CHÃO' || posId.toUpperCase() === 'CHÃO',
-          is_unregistered: !!posId && posId !== 'S/P' && posId.toUpperCase() !== 'CHÃO' && posId.toUpperCase() !== 'CHÃO' && !posLookup.has(posId)
+          is_unallocated_source: isFloorPosition(posId),
+          is_unregistered: !isFloorPosition(posId) && !posLookup.has(posId)
         };
 
         const rawPalletId = m['Id Palete'];
@@ -1856,7 +1950,7 @@ function DashboardPage() {
               capacidade: Number(p['Capacidade']) || 0,
               status: p['Status'] || 'Aberto',
               observacao_pos: p['Observação'] || '',
-              is_unallocated_source: !id || id === 'S/P' || id.toUpperCase() === 'CHÃO'
+              is_unallocated_source: isFloorPosition(id)
             });
           });
 
@@ -1867,7 +1961,7 @@ function DashboardPage() {
               capacidade: 0,
               status: 'Aberto',
               observacao_pos: '',
-              is_unallocated_source: !posId || posId === 'S/P' || posId.toUpperCase() === 'CHÃO'
+              is_unallocated_source: isFloorPosition(posId)
             };
 
             const mSku = String(m['Código'] || m['Codigo'] || '').trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
