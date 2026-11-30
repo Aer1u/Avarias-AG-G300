@@ -62,6 +62,8 @@ export function DriveInGrid({
   
   const [isEditModeActive, setIsEditModeActive] = React.useState(false)
   const [selectedGaps, setSelectedGaps] = React.useState<Set<string>>(new Set())
+  const [isBatchMode, setIsBatchMode] = React.useState<boolean>(false)
+  const isBatchAddActive = Boolean(isBatchMode || selectedGaps.size > 0)
   const [addingCoords, setAddingCoords] = React.useState<{ lvl: number; d: number } | null>(null)
   const [editingProduct, setEditingProduct] = React.useState<LocalProduct | null>(null)
   const [isSelectingProductToEdit, setIsSelectingProductToEdit] = React.useState(false)
@@ -845,7 +847,7 @@ export function DriveInGrid({
                                   </motion.div>
                                 ) : (
                                   <div className="flex flex-col items-center justify-center w-full h-full gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
-                                    {isEditModeActive ? (
+                                    {isEditModeActive && !isBatchAddActive ? (
                                       <button
                                         onClick={(e) => {
                                           e.stopPropagation();
@@ -856,7 +858,14 @@ export function DriveInGrid({
                                         <span className="text-2xl font-light mb-1">+</span>
                                       </button>
                                     ) : (
-                                      <span className="text-[8px] font-light text-slate-500 uppercase tracking-widest group-hover:opacity-25 text-center px-1">VAZIO</span>
+                                      <span className={cn(
+                                        "text-[8px] uppercase tracking-widest text-center px-1",
+                                        isBatchAddActive && isGridSelected
+                                          ? "text-orange-500 font-bold"
+                                          : "text-slate-500 font-light group-hover:opacity-25"
+                                      )}>
+                                        {isBatchAddActive && isGridSelected ? "SELECIONADO" : "VAZIO"}
+                                      </span>
                                     )}
                                   </div>
                                 )}
@@ -1062,7 +1071,10 @@ export function DriveInGrid({
                   <Trash2 size={16} /> Esvaziar
                 </button>
                 <button
-                  onClick={() => setSelectedGaps(new Set())}
+                  onClick={() => {
+                    setSelectedGaps(new Set())
+                    setIsBatchMode(false)
+                  }}
                   className="h-10 w-10 flex items-center justify-center text-slate-400 hover:text-white"
                 >
                   <X size={18} />

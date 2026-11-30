@@ -66,7 +66,7 @@ export function MapeamentoDriveInGrid({
   observation,
   config,
   isEditModeActive: propIsEditModeActive,
-  setIsEditModeActive: propSetIsEditModeActive,
+  setIsEditModeActive: _propSetIsEditModeActive,
   onAddItem,
   onEditItem,
   onEditSlot,
@@ -82,6 +82,8 @@ export function MapeamentoDriveInGrid({
   const [selectedCoords, setSelectedCoords] = useState<{ lvl: number; d: number } | null>(null)
   const isEditModeActive = Boolean(isLoggedIn && (propIsEditModeActive ?? true))
   const [selectedGaps, setSelectedGaps] = useState<Set<string>>(new Set())
+  const [isBatchMode, setIsBatchMode] = useState(false)
+  const isBatchAddActive = Boolean(isBatchMode || selectedGaps.size > 0)
   const theme = COLOR_THEMES[config.cor] || COLOR_THEMES.blue
 
   // Modal G300 de edição de item de posição
@@ -408,7 +410,7 @@ export function MapeamentoDriveInGrid({
         onClick={() => {
           if (justDragged.current) return
           if (isEditModeActive) {
-            if (selectedGaps.size > 0 || isEmpty) {
+            if (isBatchAddActive || isEmpty) {
               toggleGapSelection(lvl, d)
             } else {
               setSelectedCoords(isSelected ? null : { lvl, d })
@@ -469,7 +471,7 @@ export function MapeamentoDriveInGrid({
                 e.stopPropagation()
                 return
               }
-              if (isEditModeActive && selectedGaps.size > 0) {
+              if (isEditModeActive && isBatchAddActive) {
                 e.stopPropagation()
                 toggleGapSelection(lvl, d)
               }
@@ -673,7 +675,7 @@ export function MapeamentoDriveInGrid({
           </motion.div>
         ) : (
           <div className="flex flex-col items-center justify-center w-full h-full gap-1 transition-opacity">
-            {isEditModeActive ? (
+            {isEditModeActive && !isBatchAddActive ? (
               <button
                 onClick={e => {
                   e.stopPropagation()
@@ -702,7 +704,10 @@ export function MapeamentoDriveInGrid({
               <div className="w-full h-full flex flex-col items-center justify-center select-none pointer-events-none">
                 <span
                   className={cn(
-                    "font-medium text-slate-400 dark:text-slate-500 uppercase tracking-widest text-center px-0.5",
+                    "font-medium uppercase tracking-widest text-center px-0.5",
+                    isBatchAddActive && isGridSelected
+                      ? "text-orange-500 font-bold"
+                      : "text-slate-400 dark:text-slate-500",
                     fitToViewport
                       ? isLargeCell
                         ? "text-[9px] sm:text-[10px]"
@@ -710,7 +715,7 @@ export function MapeamentoDriveInGrid({
                       : "text-[8px] sm:text-[9px]"
                   )}
                 >
-                  VAZIO
+                  {isBatchAddActive && isGridSelected ? "SELECIONADO" : "VAZIO"}
                 </span>
               </div>
             )}
@@ -737,6 +742,72 @@ export function MapeamentoDriveInGrid({
           z-index: 40 !important;
         }
       `}</style>
+
+      {/* ── BATCH ADD MODE TOGGLE HEADER ───────────────────────────────── */}
+      {isEditModeActive && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-slate-100/90 dark:bg-slate-800/70 rounded-xl border border-slate-200/80 dark:border-slate-700/60 text-xs shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsBatchMode(prev => {
+                  const next = !prev
+                  if (!next) setSelectedGaps(new Set())
+                  return next
+                })
+              }}
+              className={cn(
+                "px-3 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm",
+                isBatchAddActive
+                  ? "bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/30 ring-2 ring-amber-500/30"
+                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+              )}
+            >
+              <PlusSquare size={14} />
+              <span>{isBatchAddActive ? "Modo Adicionar em Lote (Ativado)" : "Ativar Adicionar em Lote"}</span>
+            </button>
+            {isBatchAddActive && (
+              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                {selectedGaps.size > 0
+                  ? `${selectedGaps.size} célula(s) selecionada(s)`
+                  : "Clique nas células para selecionar em lote (o '+' azul fica oculto)"}
+              </span>
+            )}
+          </div>
+
+          {isBatchAddActive && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const emptySlots: string[] = []
+                  levels.forEach(lvl => {
+                    depths.forEach(d => {
+                      if ((grid[lvl]?.[d] || []).length === 0) {
+                        emptySlots.push(`${lvl}-${d}`)
+                      }
+                    })
+                  })
+                  setSelectedGaps(new Set(emptySlots))
+                }}
+                className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-200/70 dark:bg-slate-700/70 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+              >
+                Selecionar Todas Vazias
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsBatchMode(false)
+                  setSelectedGaps(new Set())
+                }}
+                className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
+              >
+                Cancelar Lote
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div
         className={cn(
@@ -1585,6 +1656,8 @@ export function MapeamentoDriveInGrid({
                     })
                     const first = gapsArray[0]
                     onAddItem(first.lvl, first.prof, gapsArray)
+                    setSelectedGaps(new Set())
+                    setIsBatchMode(false)
                   }}
                   className="h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20 flex items-center gap-1.5 cursor-pointer"
                 >
@@ -1598,7 +1671,10 @@ export function MapeamentoDriveInGrid({
                   <Trash2 size={14} /> Esvaziar
                 </button>
                 <button
-                  onClick={() => setSelectedGaps(new Set())}
+                  onClick={() => {
+                    setSelectedGaps(new Set())
+                    setIsBatchMode(false)
+                  }}
                   title="Limpar seleção"
                   className="h-9 w-9 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
                 >

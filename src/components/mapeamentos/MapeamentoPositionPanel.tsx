@@ -272,7 +272,7 @@ export function MapeamentoPositionPanel({
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
               <span>
-                <strong>Modo de Edição Ativo (G300):</strong> Clique no botão <strong className="text-blue-600 dark:text-blue-200 font-bold px-1 py-0.5 rounded bg-blue-500/20">+</strong> das células vazias para mapear, arraste paletes para trocar de slot, ou selecione células vazias para ações em lote.
+                <strong>Modo de Edição Ativo (G300):</strong> Clique no botão <strong className="text-blue-600 dark:text-blue-200 font-bold px-1 py-0.5 rounded bg-blue-500/20">+</strong> das células vazias para mapear, ou ative o <strong>Modo Adicionar em Lote</strong> para selecionar múltiplos slots sem exibir o botão +.
               </span>
             </div>
             <button

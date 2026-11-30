@@ -1,6 +1,7 @@
 "use client"
 
-import React, { useState, useEffect, useRef } from "react"
+import React, { useState, useEffect, useRef, useCallback } from "react"
+import { createPortal } from "react-dom"
 import { X, Plus, Box, Check, Trash2 } from "lucide-react"
 import { motion, AnimatePresence } from "framer-motion"
 import { MapeamentoConfig, MapeamentoItem } from "@/lib/mapeamentosStorage"
@@ -78,12 +79,23 @@ export function MapeamentoItemModal({
   // Busca na base_codigos (ou saldo disponível na origem quando enforceStockLimit=true)
   const [activeSearchField, setActiveSearchField] = useState<{ index: number; field: "sku" | "desc" } | null>(null)
   const [searchResults, setSearchResults] = useState<{ codigo: string; descricao: string; available?: number }[]>([])
+  const [highlightedIndex, setHighlightedIndex] = useState(0)
   const [isSearching, setIsSearching] = useState(false)
   const [validationError, setValidationError] = useState<string>("")
+  const [dropdownRect, setDropdownRect] = useState<{
+    top: number
+    left: number
+    width: number
+    placeAbove: boolean
+  } | null>(null)
+
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([])
+  const inputRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const dropdownPortalRef = useRef<HTMLDivElement | null>(null)
   const catalogListRef = useRef<CatalogEntry[]>([])
   const catalogBySkuRef = useRef<Map<string, CatalogEntry>>(new Map())
   const catalogByDescRef = useRef<Map<string, CatalogEntry>>(new Map())
+  const catalogLoadedRef = useRef(false)
   const searchSeqRef = useRef(0)
 
   const normCode = (s: string) =>
@@ -93,6 +105,8 @@ export function MapeamentoItemModal({
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/\s+/g, " ")
+
+  const normCompact = (s: string) => normCode(s).replace(/[\s\-_.]/g, "")
 
   const cacheCatalogEntries = (entries: CatalogEntry[]) => {
     entries.forEach((entry) => {
@@ -118,9 +132,12 @@ export function MapeamentoItemModal({
     })
   }
 
-  const findLocalCatalogMatches = (query: string, limit = 12): CatalogEntry[] => {
+  const findLocalCatalogMatches = (query: string, limit = 15, allowEmpty = false): CatalogEntry[] => {
     const qNorm = normCode(query)
-    if (!qNorm) return []
+    const qComp = normCompact(query)
+    if (!qNorm) {
+      return allowEmpty ? catalogListRef.current.slice(0, limit) : []
+    }
     const tokens = qNorm.split(" ").filter(Boolean)
     const exactMatches: CatalogEntry[] = []
     const prefixMatches: CatalogEntry[] = []
@@ -130,14 +147,17 @@ export function MapeamentoItemModal({
       if (!entry.descricao && !entry.codigo) continue
       const cNorm = normCode(entry.codigo)
       const dNorm = normCode(entry.descricao)
-      if (dNorm === qNorm || cNorm === qNorm) {
+      const cComp = normCompact(entry.codigo)
+      if (dNorm === qNorm || cNorm === qNorm || (qComp && cComp === qComp)) {
         exactMatches.push(entry)
-      } else if (dNorm.startsWith(qNorm) || cNorm.startsWith(qNorm)) {
+      } else if (dNorm.startsWith(qNorm) || cNorm.startsWith(qNorm) || (qComp && cComp.startsWith(qComp))) {
         prefixMatches.push(entry)
-      } else if (tokens.every((t) => dNorm.includes(t) || cNorm.includes(t))) {
+      } else if (
+        (qComp && cComp.includes(qComp)) ||
+        tokens.every((t) => dNorm.includes(t) || cNorm.includes(t))
+      ) {
         partialMatches.push(entry)
       }
-      if (exactMatches.length + prefixMatches.length + partialMatches.length >= limit * 3) break
     }
     return [...exactMatches, ...prefixMatches, ...partialMatches].slice(0, limit)
   }
@@ -250,6 +270,7 @@ export function MapeamentoItemModal({
 
         if (catalogEntries.length > 0) {
           cacheCatalogEntries(catalogEntries)
+          catalogLoadedRef.current = true
           setItems((prev) =>
             prev.map((row) => {
               const bySku = row.sku.trim() ? catalogBySkuRef.current.get(normCode(row.sku)) : undefined
@@ -277,12 +298,52 @@ export function MapeamentoItemModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, editSessionKey])
 
+  const updateDropdownPosition = useCallback(() => {
+    if (!activeSearchField) {
+      setDropdownRect(null)
+      return
+    }
+    const key = `${activeSearchField.index}-${activeSearchField.field}`
+    const el = inputRefs.current[key]
+    if (!el) {
+      setDropdownRect(null)
+      return
+    }
+    const rect = el.getBoundingClientRect()
+    const viewportH = window.innerHeight
+    const viewportW = window.innerWidth
+    const spaceBelow = viewportH - rect.bottom
+    const spaceAbove = rect.top
+    const placeAbove = spaceBelow < 250 && spaceAbove > spaceBelow
+    const desiredW = Math.min(Math.max(rect.width * 1.35, 340), viewportW - 24)
+    const clampedLeft = Math.max(12, Math.min(rect.left, viewportW - desiredW - 12))
+    setDropdownRect({
+      top: placeAbove ? rect.top - 6 : rect.bottom + 6,
+      left: clampedLeft,
+      width: desiredW,
+      placeAbove,
+    })
+  }, [activeSearchField])
+
+  useEffect(() => {
+    if (!activeSearchField) return
+    const rafId = window.requestAnimationFrame(updateDropdownPosition)
+    window.addEventListener("scroll", updateDropdownPosition, true)
+    window.addEventListener("resize", updateDropdownPosition)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      window.removeEventListener("scroll", updateDropdownPosition, true)
+      window.removeEventListener("resize", updateDropdownPosition)
+    }
+  }, [activeSearchField, items.length, updateDropdownPosition])
+
   // Fechar dropdown ao clicar fora
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node
-      const isInside = rowRefs.current.some(ref => ref && ref.contains(target))
-      if (!isInside) setActiveSearchField(null)
+      const isInsideRow = rowRefs.current.some(ref => ref && ref.contains(target))
+      const isInsidePortal = Boolean(dropdownPortalRef.current && dropdownPortalRef.current.contains(target))
+      if (!isInsideRow && !isInsidePortal) setActiveSearchField(null)
     }
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
@@ -321,54 +382,107 @@ export function MapeamentoItemModal({
 
   const sanitizeFilter = (val: string) => val.replace(/[,()]/g, " ").trim()
 
-  const handleSearchSku = async (index: number, term: string) => {
+  const filterOriginStocks = (query: string, limit = 20) => {
+    const qNorm = normCode(query)
+    const qComp = normCompact(query)
+    if (!qNorm) {
+      return availableStocks.slice(0, limit).map((s) => ({
+        codigo: s.sku,
+        descricao: getOfficialDescription(s.sku, s.descricao) || "Disponível no Chão",
+        available: s.available,
+      }))
+    }
+    const tokens = qNorm.split(" ").filter(Boolean)
+    const exact: { codigo: string; descricao: string; available: number }[] = []
+    const prefix: { codigo: string; descricao: string; available: number }[] = []
+    const partial: { codigo: string; descricao: string; available: number }[] = []
+
+    for (const s of availableStocks) {
+      const desc = getOfficialDescription(s.sku, s.descricao) || "Disponível no Chão"
+      const cNorm = normCode(s.sku)
+      const dNorm = normCode(desc)
+      const cComp = normCompact(s.sku)
+      const entry = { codigo: s.sku, descricao: desc, available: s.available }
+
+      if (cNorm === qNorm || dNorm === qNorm || (qComp && cComp === qComp)) {
+        exact.push(entry)
+      } else if (cNorm.startsWith(qNorm) || dNorm.startsWith(qNorm) || (qComp && cComp.startsWith(qComp))) {
+        prefix.push(entry)
+      } else if (
+        (qComp && cComp.includes(qComp)) ||
+        tokens.every((t) => cNorm.includes(t) || dNorm.includes(t))
+      ) {
+        partial.push(entry)
+      }
+    }
+    return [...exact, ...prefix, ...partial].slice(0, limit)
+  }
+
+  const mergeSearchResults = (
+    primary: { codigo: string; descricao: string; available?: number }[],
+    secondary: { codigo: string; descricao: string; available?: number }[],
+    limit = 15
+  ) => {
+    const seen = new Set<string>()
+    const merged: { codigo: string; descricao: string; available?: number }[] = []
+    for (const r of [...primary, ...secondary]) {
+      const key = normCode(r.codigo)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      merged.push(r)
+      if (merged.length >= limit) break
+    }
+    return merged
+  }
+
+  const handleSearchSku = async (index: number, term: string, fromFocus = false) => {
     const upper = term.toUpperCase()
     const targetNorm = normCode(upper)
     setValidationError("")
+    setHighlightedIndex(0)
 
-    const exactOriginMatch = enforceStockLimit
-      ? availableStocks.find((s) => normCode(s.sku) === targetNorm)
-      : undefined
-    const cachedMatch = catalogBySkuRef.current.get(targetNorm)
-    const resolvedDesc =
-      (exactOriginMatch ? getOfficialDescription(exactOriginMatch.sku, exactOriginMatch.descricao) : "") ||
-      cachedMatch?.descricao ||
-      ""
+    if (!fromFocus) {
+      const exactOriginMatch = enforceStockLimit
+        ? availableStocks.find((s) => normCode(s.sku) === targetNorm)
+        : undefined
+      const cachedMatch = catalogBySkuRef.current.get(targetNorm)
+      const resolvedDesc =
+        (exactOriginMatch ? getOfficialDescription(exactOriginMatch.sku, exactOriginMatch.descricao) : "") ||
+        cachedMatch?.descricao ||
+        ""
 
-    setItems(prev =>
-      prev.map((it, i) =>
-        i === index
-          ? {
-              ...it,
-              sku: upper,
-              descricao: !targetNorm ? "" : resolvedDesc,
-            }
-          : it
+      setItems(prev =>
+        prev.map((it, i) =>
+          i === index
+            ? {
+                ...it,
+                sku: upper,
+                descricao: !targetNorm ? "" : resolvedDesc,
+              }
+            : it
+        )
       )
-    )
+    }
 
     if (enforceStockLimit) {
-      const stockMatches = availableStocks
-        .filter(
-          (s) =>
-            !targetNorm ||
-            normCode(s.sku).includes(targetNorm) ||
-            normCode(getOfficialDescription(s.sku, s.descricao)).includes(targetNorm)
-        )
-        .slice(0, 12)
-        .map((s) => ({
-          codigo: s.sku,
-          descricao: getOfficialDescription(s.sku, s.descricao) || "Disponível no Chão",
-          available: s.available,
-        }))
+      const stockMatches = filterOriginStocks(upper, 20)
       setSearchResults(stockMatches)
       setActiveSearchField({ index, field: "sku" })
       return
     }
 
+    // Resultados instantâneos do catálogo em memória conforme digita
+    const localMatches = findLocalCatalogMatches(upper, 15, fromFocus && !upper.trim())
     if (!upper.trim()) {
-      setSearchResults([])
-      setActiveSearchField(null)
+      setSearchResults(localMatches)
+      setActiveSearchField(fromFocus && localMatches.length > 0 ? { index, field: "sku" } : null)
+      if (!fromFocus || localMatches.length > 0) return
+    } else {
+      setSearchResults(localMatches)
+      setActiveSearchField({ index, field: "sku" })
+    }
+
+    if (catalogLoadedRef.current && localMatches.length >= 15) {
       return
     }
 
@@ -378,17 +492,25 @@ export function MapeamentoItemModal({
       setActiveSearchField({ index, field: "sku" })
       const safeQ = sanitizeFilter(upper)
       const [{ data, error }, exactRes] = await Promise.all([
-        supabase
-          .from("base_codigos")
-          .select('"Código", "Descrição"')
-          .or(`"Código".ilike.%${safeQ}%,"Descrição".ilike.%${safeQ}%`)
-          .order("Código", { ascending: true })
-          .limit(8),
-        supabase
-          .from("base_codigos")
-          .select('"Código", "Descrição"')
-          .ilike("Código", upper.trim())
-          .limit(1),
+        safeQ
+          ? supabase
+              .from("base_codigos")
+              .select('"Código", "Descrição"')
+              .or(`"Código".ilike.%${safeQ}%,"Descrição".ilike.%${safeQ}%`)
+              .order('"Código"', { ascending: true })
+              .limit(15)
+          : supabase
+              .from("base_codigos")
+              .select('"Código", "Descrição"')
+              .order('"Código"', { ascending: true })
+              .limit(15),
+        upper.trim()
+          ? supabase
+              .from("base_codigos")
+              .select('"Código", "Descrição"')
+              .ilike("Código", upper.trim())
+              .limit(1)
+          : Promise.resolve({ data: [], error: null }),
       ])
 
       if (reqId !== searchSeqRef.current) return
@@ -406,7 +528,12 @@ export function MapeamentoItemModal({
         })
       )
       cacheCatalogEntries([...listMapped, ...exactMapped])
-      setSearchResults(listMapped)
+      const combined = mergeSearchResults(
+        localMatches,
+        [...exactMapped, ...listMapped],
+        15
+      )
+      setSearchResults(combined)
 
       const exact =
         exactMapped.find((r) => normCode(r.codigo) === targetNorm) ||
@@ -427,75 +554,65 @@ export function MapeamentoItemModal({
     }
   }
 
-  const handleSearchDescription = async (index: number, term: string) => {
+  const handleSearchDescription = async (index: number, term: string, fromFocus = false) => {
     setValidationError("")
+    setHighlightedIndex(0)
     const qDesc = normCode(term)
     const exactCached = qDesc ? catalogByDescRef.current.get(qDesc) : undefined
 
-    setItems(prev =>
-      prev.map((it, i) => {
-        if (i !== index) return it
-        if (!qDesc) {
-          return { ...it, descricao: term, sku: "" }
-        }
-        if (exactCached && (!enforceStockLimit || availableStocks.some((s) => normCode(s.sku) === normCode(exactCached.codigo)))) {
-          return { ...it, descricao: term, sku: exactCached.codigo }
-        }
-        const curOfficialDesc = getOfficialDescription(it.sku)
-        const keepsExistingSku = Boolean(curOfficialDesc && normCode(curOfficialDesc) === qDesc)
-        return {
-          ...it,
-          descricao: term,
-          sku: keepsExistingSku ? it.sku : "",
-        }
-      })
-    )
-
-    if (!qDesc) {
-      setSearchResults([])
-      setActiveSearchField(null)
-      return
+    if (!fromFocus) {
+      setItems(prev =>
+        prev.map((it, i) => {
+          if (i !== index) return it
+          if (!qDesc) {
+            return { ...it, descricao: term, sku: "" }
+          }
+          if (exactCached && (!enforceStockLimit || availableStocks.some((s) => normCode(s.sku) === normCode(exactCached.codigo)))) {
+            return { ...it, descricao: term, sku: exactCached.codigo }
+          }
+          const curOfficialDesc = getOfficialDescription(it.sku)
+          const keepsExistingSku = Boolean(curOfficialDesc && normCode(curOfficialDesc) === qDesc)
+          return {
+            ...it,
+            descricao: term,
+            sku: keepsExistingSku ? it.sku : "",
+          }
+        })
+      )
     }
 
     if (enforceStockLimit) {
-      const tokens = qDesc.split(" ").filter(Boolean)
-      const stockMatches = availableStocks
-        .map((s) => ({
-          codigo: s.sku,
-          descricao: getOfficialDescription(s.sku, s.descricao) || "",
-          available: s.available,
-        }))
-        .filter((s) => {
-          const dNorm = normCode(s.descricao)
-          const cNorm = normCode(s.codigo)
-          return tokens.every((t) => dNorm.includes(t) || cNorm.includes(t))
-        })
-        .slice(0, 12)
-
+      const stockMatches = filterOriginStocks(term, 20)
       setSearchResults(stockMatches)
       setActiveSearchField({ index, field: "desc" })
 
-      const exactStock = stockMatches.find((s) => normCode(s.descricao) === qDesc)
-      const autoStock = exactStock || (stockMatches.length === 1 && term.trim().length >= 2 ? stockMatches[0] : null)
-      if (autoStock) {
-        setItems((prev) =>
-          prev.map((it, i) =>
-            i === index && normCode(it.descricao) === qDesc
-              ? { ...it, sku: autoStock.codigo }
-              : it
+      if (!fromFocus && qDesc) {
+        const exactStock = stockMatches.find((s) => normCode(s.descricao) === qDesc)
+        const autoStock = exactStock || (stockMatches.length === 1 && term.trim().length >= 2 ? stockMatches[0] : null)
+        if (autoStock) {
+          setItems((prev) =>
+            prev.map((it, i) =>
+              i === index && normCode(it.descricao) === qDesc
+                ? { ...it, sku: autoStock.codigo }
+                : it
+            )
           )
-        )
+        }
       }
       return
     }
 
-    // Busca instantânea no catálogo em memória (suporta busca sem acento e múltiplas palavras)
-    const localMatches = findLocalCatalogMatches(term, 10)
-    if (localMatches.length > 0) {
+    // Busca instantânea no catálogo em memória conforme digita
+    const localMatches = findLocalCatalogMatches(term, 15, fromFocus && !qDesc)
+    if (!qDesc) {
+      setSearchResults(localMatches)
+      setActiveSearchField(fromFocus && localMatches.length > 0 ? { index, field: "desc" } : null)
+      if (!fromFocus || localMatches.length > 0) return
+    } else {
       setSearchResults(localMatches)
       setActiveSearchField({ index, field: "desc" })
       const exactLocal = localMatches.find((r) => normCode(r.descricao) === qDesc)
-      const autoLocal = exactLocal || (localMatches.length === 1 && term.trim().length >= 2 ? localMatches[0] : null)
+      const autoLocal = exactLocal || (catalogLoadedRef.current && localMatches.length === 1 && term.trim().length >= 2 ? localMatches[0] : null)
       if (autoLocal) {
         setItems((prev) =>
           prev.map((it, i) =>
@@ -504,16 +621,13 @@ export function MapeamentoItemModal({
               : it
           )
         )
+      }
+      if (catalogLoadedRef.current && (exactLocal || localMatches.length >= 15)) {
         return
       }
-      if (exactLocal) return
     }
 
-    if (term.trim().length < 2) {
-      if (localMatches.length === 0) {
-        setSearchResults([])
-        setActiveSearchField(null)
-      }
+    if (qDesc && term.trim().length < 2 && localMatches.length > 0 && catalogLoadedRef.current) {
       return
     }
 
@@ -521,13 +635,19 @@ export function MapeamentoItemModal({
     try {
       setIsSearching(true)
       setActiveSearchField({ index, field: "desc" })
-      const descPattern = term.trim()
-      const { data, error } = await supabase
-        .from("base_codigos")
-        .select('"Código", "Descrição"')
-        .ilike("Descrição", `%${descPattern}%`)
-        .order("Código", { ascending: true })
-        .limit(10)
+      const descPattern = sanitizeFilter(term)
+      const { data, error } = descPattern
+        ? await supabase
+            .from("base_codigos")
+            .select('"Código", "Descrição"')
+            .or(`"Descrição".ilike.%${descPattern}%,"Código".ilike.%${descPattern}%`)
+            .order('"Código"', { ascending: true })
+            .limit(15)
+        : await supabase
+            .from("base_codigos")
+            .select('"Código", "Descrição"')
+            .order('"Código"', { ascending: true })
+            .limit(15)
 
       if (reqId !== searchSeqRef.current) return
 
@@ -539,23 +659,24 @@ export function MapeamentoItemModal({
           })
         )
         cacheCatalogEntries(mapped)
-        setSearchResults(mapped)
+        const combined = mergeSearchResults(localMatches, mapped, 15)
+        setSearchResults(combined)
 
-        const exactDesc = mapped.find((r) => normCode(r.descricao) === qDesc)
-        const autoMatch = exactDesc || (mapped.length === 1 ? mapped[0] : null)
-        if (autoMatch) {
-          setItems((prev) =>
-            prev.map((it, i) =>
-              i === index && normCode(it.descricao) === qDesc
-                ? { ...it, sku: autoMatch.codigo }
-                : it
+        if (qDesc) {
+          const exactDesc = combined.find((r) => normCode(r.descricao) === qDesc)
+          const autoMatch = exactDesc || (combined.length === 1 ? combined[0] : null)
+          if (autoMatch) {
+            setItems((prev) =>
+              prev.map((it, i) =>
+                i === index && normCode(it.descricao) === qDesc
+                  ? { ...it, sku: autoMatch.codigo }
+                  : it
+              )
             )
-          )
+          }
         }
-      } else if (localMatches.length > 0) {
-        setSearchResults(localMatches)
       } else {
-        setSearchResults([])
+        setSearchResults(localMatches)
       }
     } catch (err) {
       console.warn("Erro ao buscar descrição:", err)
@@ -576,6 +697,7 @@ export function MapeamentoItemModal({
     )
     setActiveSearchField(null)
     setSearchResults([])
+    setHighlightedIndex(0)
   }
 
   const handleChangeQty = (index: number, val: string) => {
@@ -948,19 +1070,31 @@ export function MapeamentoItemModal({
                         <td className="px-3 py-2.5 relative">
                           <div className="relative">
                             <input
+                              ref={el => {
+                                inputRefs.current[`${index}-sku`] = el
+                              }}
                               type="text"
                               value={item.sku}
                               onChange={e => handleSearchSku(index, e.target.value)}
-                              onFocus={() => {
-                                if (enforceStockLimit || item.sku.trim().length >= 1) {
-                                  handleSearchSku(index, item.sku)
-                                }
-                              }}
+                              onFocus={() => handleSearchSku(index, item.sku, true)}
                               onKeyDown={e => {
-                                if (e.key === "Enter" && isSkuActive && searchResults.length > 0) {
-                                  e.preventDefault()
-                                  const exact = searchResults.find((r) => normCode(r.codigo) === normCode(item.sku))
-                                  handleSelectSku(index, exact || searchResults[0])
+                                if (isSkuActive && searchResults.length > 0) {
+                                  if (e.key === "ArrowDown") {
+                                    e.preventDefault()
+                                    setHighlightedIndex(p => (p + 1) % searchResults.length)
+                                  } else if (e.key === "ArrowUp") {
+                                    e.preventDefault()
+                                    setHighlightedIndex(p => (p - 1 + searchResults.length) % searchResults.length)
+                                  } else if (e.key === "Enter") {
+                                    e.preventDefault()
+                                    const chosen =
+                                      searchResults[highlightedIndex] ||
+                                      searchResults.find((r) => normCode(r.codigo) === normCode(item.sku)) ||
+                                      searchResults[0]
+                                    if (chosen) handleSelectSku(index, chosen)
+                                  } else if (e.key === "Escape") {
+                                    setActiveSearchField(null)
+                                  }
                                 } else if (e.key === "Escape" && isSkuActive) {
                                   setActiveSearchField(null)
                                 }
@@ -988,46 +1122,8 @@ export function MapeamentoItemModal({
                               )}
                             />
                             {isSearching && isSkuActive && (
-                              <div className="absolute right-3 top-2.5 text-blue-400 text-xs">
+                              <div className="absolute right-3 top-2.5 text-blue-400 text-xs animate-pulse">
                                 ...
-                              </div>
-                            )}
-
-                            {/* Dropdown de Sugestões de SKU */}
-                            {isSkuActive && (searchResults.length > 0 || enforceStockLimit) && (
-                              <div className="absolute left-0 top-full mt-1.5 z-[999] w-[140%] max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
-                                {searchResults.length > 0 ? (
-                                  <div className="p-1.5 max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-800">
-                                    {searchResults.map((res, sIdx) => (
-                                      <div
-                                        key={sIdx}
-                                        onMouseDown={e => {
-                                          e.preventDefault()
-                                          handleSelectSku(index, res)
-                                        }}
-                                        className="p-2.5 hover:bg-blue-600/20 hover:border-blue-500/30 rounded-xl cursor-pointer transition-colors flex items-center justify-between gap-2"
-                                      >
-                                        <div className="min-w-0">
-                                          <p className="font-mono font-bold text-xs text-blue-400">
-                                            {res.codigo}
-                                          </p>
-                                          <p className="text-[11px] text-slate-300 truncate mt-0.5">
-                                            {res.descricao}
-                                          </p>
-                                        </div>
-                                        {res.available !== undefined && (
-                                          <span className="shrink-0 px-2 py-0.5 rounded-lg bg-emerald-950/80 border border-emerald-700/50 text-[10px] font-mono font-bold text-emerald-300">
-                                            Disp: {res.available}
-                                          </span>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <div className="p-3 text-[11px] text-amber-300 text-center">
-                                    Nenhum saldo disponível no Chão para este filtro.
-                                  </div>
-                                )}
                               </div>
                             )}
                           </div>
@@ -1035,119 +1131,95 @@ export function MapeamentoItemModal({
 
                         {/* Descrição com Busca Reversa e Sincronização Obrigatória com SKU */}
                         <td className="px-3 py-2.5 relative">
-                          <input
-                            type="text"
-                            value={item.descricao}
-                            onChange={e => handleSearchDescription(index, e.target.value)}
-                            onFocus={() => {
-                              if (enforceStockLimit || item.descricao.trim().length >= 1) {
-                                handleSearchDescription(index, item.descricao)
-                              }
-                            }}
-                            onKeyDown={e => {
-                              if (e.key === "Enter" && isDescActive && searchResults.length > 0) {
-                                e.preventDefault()
-                                const exact = searchResults.find((r) => normCode(r.descricao) === normCode(item.descricao))
-                                handleSelectSku(index, exact || searchResults[0])
-                              } else if (e.key === "Escape" && isDescActive) {
-                                setActiveSearchField(null)
-                              }
-                            }}
-                            onBlur={() => {
-                              const officialDesc = getOfficialDescription(item.sku)
-                              const officialObj = catalogBySkuRef.current.get(normCode(item.sku))
-                              if (item.sku.trim() && officialDesc) {
-                                setItems(prev =>
-                                  prev.map((it, i) =>
-                                    i === index
-                                      ? {
-                                          ...it,
-                                          sku: officialObj?.codigo || it.sku,
-                                          descricao: officialDesc,
-                                        }
-                                      : it
-                                  )
-                                )
-                                return
-                              }
-                              // Se digitou descrição exata ou única sem clicar no dropdown, vincula código automaticamente
-                              if (!item.sku.trim() && item.descricao.trim()) {
-                                const qDesc = normCode(item.descricao)
-                                const byDesc = catalogByDescRef.current.get(qDesc)
-                                const fallbackMatches = !byDesc ? findLocalCatalogMatches(item.descricao, 2) : []
-                                const matched =
-                                  byDesc ||
-                                  (fallbackMatches.length === 1 && normCode(fallbackMatches[0].descricao) === qDesc
-                                    ? fallbackMatches[0]
-                                    : fallbackMatches.length === 1 && item.descricao.trim().length >= 2
-                                    ? fallbackMatches[0]
-                                    : null)
-                                if (matched && (!enforceStockLimit || availableStocks.some((s) => normCode(s.sku) === normCode(matched.codigo)))) {
+                          <div className="relative">
+                            <input
+                              ref={el => {
+                                inputRefs.current[`${index}-desc`] = el
+                              }}
+                              type="text"
+                              value={item.descricao}
+                              onChange={e => handleSearchDescription(index, e.target.value)}
+                              onFocus={() => handleSearchDescription(index, item.descricao, true)}
+                              onKeyDown={e => {
+                                if (isDescActive && searchResults.length > 0) {
+                                  if (e.key === "ArrowDown") {
+                                    e.preventDefault()
+                                    setHighlightedIndex(p => (p + 1) % searchResults.length)
+                                  } else if (e.key === "ArrowUp") {
+                                    e.preventDefault()
+                                    setHighlightedIndex(p => (p - 1 + searchResults.length) % searchResults.length)
+                                  } else if (e.key === "Enter") {
+                                    e.preventDefault()
+                                    const chosen =
+                                      searchResults[highlightedIndex] ||
+                                      searchResults.find((r) => normCode(r.descricao) === normCode(item.descricao)) ||
+                                      searchResults[0]
+                                    if (chosen) handleSelectSku(index, chosen)
+                                  } else if (e.key === "Escape") {
+                                    setActiveSearchField(null)
+                                  }
+                                } else if (e.key === "Escape" && isDescActive) {
+                                  setActiveSearchField(null)
+                                }
+                              }}
+                              onBlur={() => {
+                                const officialDesc = getOfficialDescription(item.sku)
+                                const officialObj = catalogBySkuRef.current.get(normCode(item.sku))
+                                if (item.sku.trim() && officialDesc) {
                                   setItems(prev =>
                                     prev.map((it, i) =>
                                       i === index
                                         ? {
                                             ...it,
-                                            sku: matched.codigo,
-                                            descricao: matched.descricao || it.descricao,
+                                            sku: officialObj?.codigo || it.sku,
+                                            descricao: officialDesc,
                                           }
                                         : it
                                     )
                                   )
+                                  return
                                 }
-                              }
-                            }}
-                            placeholder="Descrição do produto..."
-                            className={cn(
-                              "w-full h-9 px-3 rounded-xl border bg-slate-800/60 text-xs text-slate-200 placeholder-slate-500 focus:outline-none transition-colors",
-                              item.sku.trim() && !item.descricao.trim()
-                                ? "border-amber-500/80 focus:border-amber-400"
-                                : "border-slate-700 focus:border-blue-500"
-                            )}
-                          />
-                          {isSearching && isDescActive && (
-                            <div className="absolute right-5 top-5 text-blue-400 text-xs">
-                              ...
-                            </div>
-                          )}
-
-                          {/* Dropdown de Sugestões por Descrição */}
-                          {isDescActive && (searchResults.length > 0 || enforceStockLimit) && (
-                            <div className="absolute left-0 top-full mt-1.5 z-[999] w-[140%] max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
-                              {searchResults.length > 0 ? (
-                                <div className="p-1.5 max-h-56 overflow-y-auto custom-scrollbar divide-y divide-slate-800">
-                                  {searchResults.map((res, sIdx) => (
-                                    <div
-                                      key={sIdx}
-                                      onMouseDown={e => {
-                                        e.preventDefault()
-                                        handleSelectSku(index, res)
-                                      }}
-                                      className="p-2.5 hover:bg-blue-600/20 hover:border-blue-500/30 rounded-xl cursor-pointer transition-colors flex items-center justify-between gap-2"
-                                    >
-                                      <div className="min-w-0">
-                                        <p className="text-[11px] font-medium text-slate-200 truncate">
-                                          {res.descricao}
-                                        </p>
-                                        <p className="font-mono font-bold text-[10px] text-blue-400 mt-0.5">
-                                          SKU: {res.codigo}
-                                        </p>
-                                      </div>
-                                      {res.available !== undefined && (
-                                        <span className="shrink-0 px-2 py-0.5 rounded-lg bg-emerald-950/80 border border-emerald-700/50 text-[10px] font-mono font-bold text-emerald-300">
-                                          Disp: {res.available}
-                                        </span>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="p-3 text-[11px] text-amber-300 text-center">
-                                  Nenhum produto encontrado para esta descrição.
-                                </div>
+                                // Se digitou descrição exata ou única sem clicar no dropdown, vincula código automaticamente
+                                if (!item.sku.trim() && item.descricao.trim()) {
+                                  const qDesc = normCode(item.descricao)
+                                  const byDesc = catalogByDescRef.current.get(qDesc)
+                                  const fallbackMatches = !byDesc ? findLocalCatalogMatches(item.descricao, 2) : []
+                                  const matched =
+                                    byDesc ||
+                                    (fallbackMatches.length === 1 && normCode(fallbackMatches[0].descricao) === qDesc
+                                      ? fallbackMatches[0]
+                                      : fallbackMatches.length === 1 && item.descricao.trim().length >= 2
+                                      ? fallbackMatches[0]
+                                      : null)
+                                  if (matched && (!enforceStockLimit || availableStocks.some((s) => normCode(s.sku) === normCode(matched.codigo)))) {
+                                    setItems(prev =>
+                                      prev.map((it, i) =>
+                                        i === index
+                                          ? {
+                                              ...it,
+                                              sku: matched.codigo,
+                                              descricao: matched.descricao || it.descricao,
+                                            }
+                                          : it
+                                      )
+                                    )
+                                  }
+                                }
+                              }}
+                              placeholder="Descrição do produto..."
+                              className={cn(
+                                "w-full h-9 px-3 rounded-xl border bg-slate-800/60 text-xs text-slate-200 placeholder-slate-500 focus:outline-none transition-colors",
+                                item.sku.trim() && !item.descricao.trim()
+                                  ? "border-amber-500/80 focus:border-amber-400"
+                                  : "border-slate-700 focus:border-blue-500"
                               )}
-                            </div>
-                          )}
+                            />
+                            {isSearching && isDescActive && (
+                              <div className="absolute right-3 top-2.5 text-blue-400 text-xs animate-pulse">
+                                ...
+                              </div>
+                            )}
+                          </div>
                         </td>
 
                         {/* Disponível na Origem (Chão) */}
@@ -1237,6 +1309,96 @@ export function MapeamentoItemModal({
           </div>
         </motion.div>
       </div>
+
+      {/* Portal do Dropdown de Sugestões (sem recorte de overflow por tabela/modal) */}
+      {typeof document !== "undefined" &&
+        activeSearchField &&
+        dropdownRect &&
+        createPortal(
+          <div
+            ref={dropdownPortalRef}
+            style={{
+              position: "fixed",
+              left: dropdownRect.left,
+              width: dropdownRect.width,
+              ...(dropdownRect.placeAbove
+                ? { bottom: window.innerHeight - dropdownRect.top }
+                : { top: dropdownRect.top }),
+              zIndex: 9999,
+            }}
+            className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="px-3 py-1.5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <span>
+                {enforceStockLimit ? "Saldo no Chão" : "Possíveis Resultados"} ({searchResults.length})
+              </span>
+              {isSearching && (
+                <span className="text-blue-400 normal-case font-medium animate-pulse">
+                  Buscando...
+                </span>
+              )}
+            </div>
+            {searchResults.length > 0 ? (
+              <div className="p-1.5 max-h-60 overflow-y-auto custom-scrollbar divide-y divide-slate-800">
+                {searchResults.map((res, sIdx) => (
+                  <button
+                    key={`${res.codigo}-${sIdx}`}
+                    type="button"
+                    onMouseDown={e => {
+                      e.preventDefault()
+                      handleSelectSku(activeSearchField.index, res)
+                    }}
+                    onMouseEnter={() => setHighlightedIndex(sIdx)}
+                    className={cn(
+                      "w-full p-2.5 rounded-xl cursor-pointer transition-colors flex items-center justify-between gap-2 text-left",
+                      highlightedIndex === sIdx
+                        ? "bg-blue-600/25 border border-blue-500/40"
+                        : "hover:bg-blue-600/15 border border-transparent"
+                    )}
+                  >
+                    <div className="min-w-0">
+                      {activeSearchField.field === "desc" ? (
+                        <>
+                          <p className="text-[11px] font-medium text-slate-100 truncate">
+                            {res.descricao || "Sem descrição"}
+                          </p>
+                          <p className="font-mono font-bold text-[10px] text-blue-400 mt-0.5">
+                            SKU: {res.codigo}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-mono font-bold text-xs text-blue-400">
+                            {res.codigo}
+                          </p>
+                          <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                            {res.descricao || "Sem descrição"}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                    {res.available !== undefined && (
+                      <span className="shrink-0 px-2 py-0.5 rounded-lg bg-emerald-950/80 border border-emerald-700/50 text-[10px] font-mono font-bold text-emerald-300">
+                        Disp: {res.available}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : isSearching ? (
+              <div className="p-4 text-[11px] text-blue-300 text-center">
+                Buscando produtos na base...
+              </div>
+            ) : (
+              <div className="p-4 text-[11px] text-amber-300 text-center">
+                {enforceStockLimit
+                  ? "Nenhum saldo disponível no Chão para este filtro."
+                  : "Nenhum produto encontrado na base para esta digitação."}
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
     </AnimatePresence>
   )
 }

@@ -95,6 +95,8 @@ export function DriveInGrid({
   // Edit State
   const [isEditModeActive, setIsEditModeActive] = React.useState(false)
   const [selectedGaps, setSelectedGaps] = React.useState<Set<string>>(new Set())
+  const [isBatchMode, setIsBatchMode] = React.useState<boolean>(false)
+  const isBatchAddActive = Boolean(isBatchMode || selectedGaps.size > 0)
   const [addingCoords, setAddingCoords] = React.useState<{ lvl: number; d: number } | null>(null)
   const [editingProduct, setEditingProduct] = React.useState<LocalProduct | null>(null)
   const [isSelectingProductToEdit, setIsSelectingProductToEdit] = React.useState(false)
@@ -448,6 +450,7 @@ export function DriveInGrid({
       setIsSubmitting(false)
       setAddingCoords(null)
       setSelectedGaps(new Set())
+      setIsBatchMode(false)
     }
   }
 
@@ -935,6 +938,72 @@ export function DriveInGrid({
           </motion.div>
         )}
       </AnimatePresence>
+      {/* ── BATCH ADD MODE TOGGLE HEADER ───────────────────────────────── */}
+      {isEditModeActive && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 mb-2 bg-slate-100/90 dark:bg-slate-800/70 rounded-xl border border-slate-200/80 dark:border-slate-700/60 text-xs shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsBatchMode(prev => {
+                  const next = !prev
+                  if (!next) setSelectedGaps(new Set())
+                  return next
+                })
+              }}
+              className={cn(
+                "px-3 py-1.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer shadow-sm",
+                isBatchAddActive
+                  ? "bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/30 ring-2 ring-amber-500/30"
+                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+              )}
+            >
+              <PlusSquare size={14} />
+              <span>{isBatchAddActive ? "Modo Adicionar em Lote (Ativado)" : "Ativar Adicionar em Lote"}</span>
+            </button>
+            {isBatchAddActive && (
+              <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                {selectedGaps.size > 0
+                  ? `${selectedGaps.size} célula(s) selecionada(s)`
+                  : "Clique nas células para selecionar em lote (o '+' azul fica oculto)"}
+              </span>
+            )}
+          </div>
+
+          {isBatchAddActive && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const emptySlots: string[] = []
+                  levels.forEach(lvl => {
+                    depths.forEach(d => {
+                      if ((grid[lvl]?.[d] || []).length === 0) {
+                        emptySlots.push(`${lvl}-${d}`)
+                      }
+                    })
+                  })
+                  setSelectedGaps(new Set(emptySlots))
+                }}
+                className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-200/70 dark:bg-slate-700/70 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+              >
+                Selecionar Todas Vazias
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsBatchMode(false)
+                  setSelectedGaps(new Set())
+                }}
+                className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
+              >
+                Cancelar Lote
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Unified Edit Bar intentionally removed to simplify workflow */}
       <div className="w-full flex flex-col lg:flex-row gap-2 md:gap-8 pb-1 md:pb-4 relative">
       {/* Grid Section */}
@@ -1184,9 +1253,9 @@ export function DriveInGrid({
                                     <span className="text-[7px] sm:text-[10px] leading-tight text-slate-400 font-medium whitespace-nowrap">{qty.toLocaleString('pt-BR')} un</span>
                                   </div>
                                 </motion.div>
-                              ) : (
+                               ) : (
                                 <div className="flex flex-col items-center justify-center w-full h-full gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
-                                  {isEditModeActive ? (
+                                  {isEditModeActive && !isBatchAddActive ? (
                                     <button
                                       onClick={(e) => {
                                         e.stopPropagation();
@@ -1197,7 +1266,14 @@ export function DriveInGrid({
                                       <span className="text-2xl font-light mb-1">+</span>
                                     </button>
                                   ) : (
-                                    <span className="text-[8px] font-medium text-slate-400 uppercase tracking-widest group-hover:opacity-20 text-center px-1">VAZIO</span>
+                                    <span className={cn(
+                                      "text-[8px] font-medium uppercase tracking-widest text-center px-1",
+                                      isBatchAddActive && isGridSelected
+                                        ? "text-orange-500 font-bold"
+                                        : "text-slate-400 group-hover:opacity-20"
+                                    )}>
+                                      {isBatchAddActive && isGridSelected ? "SELECIONADO" : "VAZIO"}
+                                    </span>
                                   )}
                                 </div>
                               )}
@@ -1487,7 +1563,10 @@ export function DriveInGrid({
                   <Trash2 size={16} /> Esvaziar
                 </button>
                 <button
-                  onClick={() => setSelectedGaps(new Set())}
+                  onClick={() => {
+                    setSelectedGaps(new Set())
+                    setIsBatchMode(false)
+                  }}
                   className="h-10 w-10 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
                 >
                   <X size={18} />
