@@ -38,6 +38,10 @@ const normText = (s: string) =>
 
 const normSkuCompact = (s: string) => normText(s).replace(/[\s\-_]/g, '');
 
+let cachedG300DescBySku: Record<string, string> = {};
+let cachedG300CatalogAt = 0;
+const CATALOG_CACHE_TTL_MS = 60_000;
+
 export function AddPalletModal(props: AddPalletModalProps) {
   if (!props.isOpen) return null;
   return <AddPalletModalContent {...props} />;
@@ -62,7 +66,7 @@ function AddPalletModalContent({
   );
   const [activeSearch, setActiveSearch] = useState<{ index: number; field: 'sku' | 'desc' } | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
-  const [descBySku, setDescBySku] = useState<Record<string, string>>({});
+  const [descBySku, setDescBySku] = useState<Record<string, string>>(() => ({ ...cachedG300DescBySku }));
   const [dropdownRect, setDropdownRect] = useState<{
     top: number;
     left: number;
@@ -78,25 +82,40 @@ function AddPalletModalContent({
 
   useEffect(() => {
     let active = true;
+    const now = Date.now();
+    if (Object.keys(cachedG300DescBySku).length > 0 && now - cachedG300CatalogAt < CATALOG_CACHE_TTL_MS) {
+      return;
+    }
     void (async () => {
       try {
-        const map: Record<string, string> = {};
+        const map: Record<string, string> = { ...cachedG300DescBySku };
         let from = 0;
-        while (from < 10_000) {
+        while (from < 50_000 && active) {
           const { data, error } = await supabase
             .from('base_codigos')
             .select('"Código", "Descrição"')
             .range(from, from + 999);
           if (error || !data || data.length === 0) break;
+          let added = false;
           data.forEach((r: { Código?: string; codigo?: string; Descrição?: string; descricao?: string }) => {
             const c = normSkuCompact(String(r['Código'] || r.codigo || ''));
             const d = String(r['Descrição'] || r.descricao || '').trim();
-            if (c && d) map[c] = d;
+            if (c && d && map[c] !== d) {
+              map[c] = d;
+              added = true;
+            }
           });
+          if (added && active) {
+            setDescBySku({ ...map });
+          }
           if (data.length < 1000) break;
           from += 1000;
         }
-        if (active && Object.keys(map).length > 0) setDescBySku(map);
+        if (Object.keys(map).length > 0) {
+          cachedG300DescBySku = map;
+          cachedG300CatalogAt = Date.now();
+          if (active) setDescBySku({ ...map });
+        }
       } catch {
         // ignore catalog enrichment error
       }
@@ -156,17 +175,25 @@ function AddPalletModalContent({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const getStockDescription = (stock: { produto: string; descricao?: string }) =>
-    stock.descricao || descBySku[normSkuCompact(stock.produto)] || '';
+  const getStockDescription = (stock: { produto: string; descricao?: string }) => {
+    const official = descBySku[normSkuCompact(stock.produto)];
+    if (official) return official;
+    const raw = String(stock.descricao || '').trim();
+    if (!raw || raw.toUpperCase() === 'ITEM DO SISTEMA' || raw.toUpperCase() === 'ITEM MAPEADO') {
+      return '';
+    }
+    return raw;
+  };
 
   const getFilteredStocks = (query: string) => {
     const qNorm = normText(query);
     const qComp = normSkuCompact(query);
-    if (!qNorm) return availableStocks.slice(0, 20);
+    if (!qNorm) return availableStocks.slice(0, 25);
 
     const tokens = qNorm.split(/\s+/).filter(Boolean);
     const exact: typeof availableStocks = [];
     const prefix: typeof availableStocks = [];
+    const wordPrefix: typeof availableStocks = [];
     const partial: typeof availableStocks = [];
 
     for (const s of availableStocks) {
@@ -178,13 +205,19 @@ function AddPalletModalContent({
       } else if (pNorm.startsWith(qNorm) || (qComp && pComp.startsWith(qComp)) || dNorm.startsWith(qNorm)) {
         prefix.push(s);
       } else if (
+        tokens.length > 0 &&
+        dNorm.split(/\s+/).some((w) => w.startsWith(tokens[0])) &&
+        tokens.every((t) => pNorm.includes(t) || dNorm.includes(t))
+      ) {
+        wordPrefix.push(s);
+      } else if (
         (qComp && pComp.includes(qComp)) ||
         tokens.every((t) => pNorm.includes(t) || dNorm.includes(t))
       ) {
         partial.push(s);
       }
     }
-    return [...exact, ...prefix, ...partial].slice(0, 20);
+    return [...exact, ...prefix, ...wordPrefix, ...partial].slice(0, 25);
   };
 
   // Filter valid lines
@@ -244,7 +277,8 @@ function AddPalletModalContent({
           qtyTilted: skuChanged ? '' : i.qtyTilted,
         };
       }
-      const curDescNorm = normText(i.sku ? descBySku[normSkuCompact(i.sku)] || '' : '');
+      const curStock = i.sku ? availableStocks.find(s => normSkuCompact(s.produto) === normSkuCompact(i.sku)) : undefined;
+      const curDescNorm = normText(i.sku ? getStockDescription(curStock || { produto: i.sku }) : '');
       const keepsSku = Boolean(curDescNorm && curDescNorm === qNorm);
       return {
         ...i,

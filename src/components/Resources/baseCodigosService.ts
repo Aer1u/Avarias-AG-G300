@@ -29,16 +29,46 @@ export async function searchBaseCodigos(
   limit = 20
 ): Promise<{ data: BaseCodigoItem[]; error: string | null }> {
   try {
-    let req = supabase
-      .from("base_codigos")
-      .select('"Código", "Descrição", "Grade", "Tipo"')
-
-    const q = query.trim().toUpperCase()
+    const q = query.trim().toUpperCase().replace(/[,()]/g, " ").trim()
     if (q) {
-      req = req.or(`"Código".ilike.%${q}%,"Descrição".ilike.%${q}%`)
+      const wildcard = q.split(/\s+/).filter(Boolean).join("%")
+      const [byCodeRes, byDescRes] = await Promise.all([
+        supabase
+          .from("base_codigos")
+          .select('"Código", "Descrição", "Grade", "Tipo"')
+          .ilike("Código", `%${wildcard}%`)
+          .order("Código", { ascending: true })
+          .limit(limit),
+        supabase
+          .from("base_codigos")
+          .select('"Código", "Descrição", "Grade", "Tipo"')
+          .ilike("Descrição", `%${wildcard}%`)
+          .order("Código", { ascending: true })
+          .limit(limit),
+      ])
+
+      if (byCodeRes.error && byDescRes.error) {
+        console.warn("Erro ao buscar base_codigos:", byCodeRes.error.message)
+        return { data: [], error: byCodeRes.error.message }
+      }
+
+      const seen = new Set<string>()
+      const merged: BaseCodigoItem[] = []
+      for (const row of [...(byCodeRes.data || []), ...(byDescRes.data || [])] as BaseCodigoItem[]) {
+        const key = String(row["Código"] || "").trim().toUpperCase()
+        if (!key || seen.has(key)) continue
+        seen.add(key)
+        merged.push(row)
+        if (merged.length >= limit) break
+      }
+      return { data: merged, error: null }
     }
 
-    const { data, error } = await req.order('"Código"', { ascending: true }).limit(limit)
+    const { data, error } = await supabase
+      .from("base_codigos")
+      .select('"Código", "Descrição", "Grade", "Tipo"')
+      .order("Código", { ascending: true })
+      .limit(limit)
 
     if (error) {
       console.warn("Erro ao buscar base_codigos:", error.message)
@@ -46,8 +76,8 @@ export async function searchBaseCodigos(
     }
 
     return { data: (data as BaseCodigoItem[]) || [], error: null }
-  } catch (err: any) {
-    return { data: [], error: err.message || "Erro inesperado" }
+  } catch (err: unknown) {
+    return { data: [], error: err instanceof Error ? err.message : "Erro inesperado" }
   }
 }
 
@@ -85,8 +115,11 @@ export async function insertBaseCodigo(
 
     const inserted = data?.[0] as BaseCodigoItem
     return { success: true, data: inserted || record }
-  } catch (err: any) {
-    return { success: false, error: err.message || "Erro inesperado ao cadastrar produto." }
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Erro inesperado ao cadastrar produto.",
+    }
   }
 }
 

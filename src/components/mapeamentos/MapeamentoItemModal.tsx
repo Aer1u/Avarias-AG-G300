@@ -97,6 +97,16 @@ export function MapeamentoItemModal({
   const catalogByDescRef = useRef<Map<string, CatalogEntry>>(new Map())
   const catalogLoadedRef = useRef(false)
   const searchSeqRef = useRef(0)
+  const activeSearchFieldRef = useRef<{ index: number; field: "sku" | "desc" } | null>(null)
+  const itemsRef = useRef<PalletItemRow[]>(items)
+
+  useEffect(() => {
+    activeSearchFieldRef.current = activeSearchField
+  }, [activeSearchField])
+
+  useEffect(() => {
+    itemsRef.current = items
+  }, [items])
 
   const normCode = (s: string) =>
     String(s || "")
@@ -108,6 +118,11 @@ export function MapeamentoItemModal({
 
   const normCompact = (s: string) => normCode(s).replace(/[\s\-_.]/g, "")
 
+  const isPlaceholderDesc = (d: string) => {
+    const up = d.trim().toUpperCase()
+    return !up || up === "ITEM MAPEADO" || up === "ITEM DO SISTEMA"
+  }
+
   const cacheCatalogEntries = (entries: CatalogEntry[]) => {
     entries.forEach((entry) => {
       const codigo = String(entry.codigo || "").trim().toUpperCase()
@@ -115,10 +130,7 @@ export function MapeamentoItemModal({
       if (!codigo) return
       const skuKey = normCode(codigo)
       const existing = catalogBySkuRef.current.get(skuKey)
-      const bestDesc =
-        rawDesc && rawDesc.toUpperCase() !== "ITEM MAPEADO"
-          ? rawDesc
-          : existing?.descricao || ""
+      const bestDesc = !isPlaceholderDesc(rawDesc) ? rawDesc : existing?.descricao || ""
       const normalizedEntry: CatalogEntry = { codigo, descricao: bestDesc }
       catalogBySkuRef.current.set(skuKey, normalizedEntry)
       if (bestDesc) {
@@ -132,7 +144,7 @@ export function MapeamentoItemModal({
     })
   }
 
-  const findLocalCatalogMatches = (query: string, limit = 15, allowEmpty = false): CatalogEntry[] => {
+  const findLocalCatalogMatches = (query: string, limit = 25, allowEmpty = false): CatalogEntry[] => {
     const qNorm = normCode(query)
     const qComp = normCompact(query)
     if (!qNorm) {
@@ -141,6 +153,7 @@ export function MapeamentoItemModal({
     const tokens = qNorm.split(" ").filter(Boolean)
     const exactMatches: CatalogEntry[] = []
     const prefixMatches: CatalogEntry[] = []
+    const wordPrefixMatches: CatalogEntry[] = []
     const partialMatches: CatalogEntry[] = []
 
     for (const entry of catalogListRef.current) {
@@ -153,13 +166,19 @@ export function MapeamentoItemModal({
       } else if (dNorm.startsWith(qNorm) || cNorm.startsWith(qNorm) || (qComp && cComp.startsWith(qComp))) {
         prefixMatches.push(entry)
       } else if (
+        tokens.length > 0 &&
+        dNorm.split(/\s+/).some((w) => w.startsWith(tokens[0])) &&
+        tokens.every((t) => dNorm.includes(t) || cNorm.includes(t))
+      ) {
+        wordPrefixMatches.push(entry)
+      } else if (
         (qComp && cComp.includes(qComp)) ||
         tokens.every((t) => dNorm.includes(t) || cNorm.includes(t))
       ) {
         partialMatches.push(entry)
       }
     }
-    return [...exactMatches, ...prefixMatches, ...partialMatches].slice(0, limit)
+    return [...exactMatches, ...prefixMatches, ...wordPrefixMatches, ...partialMatches].slice(0, limit)
   }
 
   const getOfficialDescription = (sku: string, fallbackDesc?: string): string => {
@@ -168,10 +187,70 @@ export function MapeamentoItemModal({
     const cached = catalogBySkuRef.current.get(key)
     if (cached?.descricao) return cached.descricao
     const fromStock = availableStocks.find((s) => normCode(s.sku) === key)
-    if (fromStock?.descricao && fromStock.descricao.trim().toUpperCase() !== "ITEM MAPEADO") {
+    if (fromStock?.descricao && !isPlaceholderDesc(fromStock.descricao)) {
       return fromStock.descricao.trim()
     }
     return fallbackDesc || ""
+  }
+
+  const filterOriginStocks = (query: string, limit = 25) => {
+    const qNorm = normCode(query)
+    const qComp = normCompact(query)
+    if (!qNorm) {
+      return availableStocks.slice(0, limit).map((s) => ({
+        codigo: s.sku,
+        descricao: getOfficialDescription(s.sku, s.descricao) || "Disponível no Chão",
+        available: s.available,
+      }))
+    }
+    const tokens = qNorm.split(" ").filter(Boolean)
+    const exact: { codigo: string; descricao: string; available: number }[] = []
+    const prefix: { codigo: string; descricao: string; available: number }[] = []
+    const wordPrefix: { codigo: string; descricao: string; available: number }[] = []
+    const partial: { codigo: string; descricao: string; available: number }[] = []
+
+    for (const s of availableStocks) {
+      const desc = getOfficialDescription(s.sku, s.descricao) || "Disponível no Chão"
+      const cNorm = normCode(s.sku)
+      const dNorm = normCode(desc)
+      const cComp = normCompact(s.sku)
+      const entry = { codigo: s.sku, descricao: desc, available: s.available }
+
+      if (cNorm === qNorm || dNorm === qNorm || (qComp && cComp === qComp)) {
+        exact.push(entry)
+      } else if (cNorm.startsWith(qNorm) || dNorm.startsWith(qNorm) || (qComp && cComp.startsWith(qComp))) {
+        prefix.push(entry)
+      } else if (
+        tokens.length > 0 &&
+        dNorm.split(/\s+/).some((w) => w.startsWith(tokens[0])) &&
+        tokens.every((t) => cNorm.includes(t) || dNorm.includes(t))
+      ) {
+        wordPrefix.push(entry)
+      } else if (
+        (qComp && cComp.includes(qComp)) ||
+        tokens.every((t) => cNorm.includes(t) || dNorm.includes(t))
+      ) {
+        partial.push(entry)
+      }
+    }
+    return [...exact, ...prefix, ...wordPrefix, ...partial].slice(0, limit)
+  }
+
+  const mergeSearchResults = (
+    primary: { codigo: string; descricao: string; available?: number }[],
+    secondary: { codigo: string; descricao: string; available?: number }[],
+    limit = 25
+  ) => {
+    const seen = new Set<string>()
+    const merged: { codigo: string; descricao: string; available?: number }[] = []
+    for (const r of [...primary, ...secondary]) {
+      const key = normCode(r.codigo)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      merged.push(r)
+      if (merged.length >= limit) break
+    }
+    return merged
   }
 
   const itemsToLoad = (itensParaEditar && itensParaEditar.length > 0)
@@ -241,7 +320,24 @@ export function MapeamentoItemModal({
       setValidationError("")
     }, 0)
 
+    const refreshOpenDropdown = () => {
+      const active = activeSearchFieldRef.current
+      if (!active) return
+      const row = itemsRef.current[active.index]
+      if (!row) return
+      const term = active.field === "desc" ? row.descricao || "" : row.sku || ""
+      if (enforceStockLimit) {
+        setSearchResults(filterOriginStocks(term, 25))
+      } else {
+        const matches = findLocalCatalogMatches(term, 25, !term.trim())
+        if (matches.length > 0) {
+          setSearchResults((prev) => mergeSearchResults(matches, prev, 25))
+        }
+      }
+    }
+
     // Carrega e mantém cache completo da base_codigos para busca bidirecional instantânea (SKU <-> Descrição)
+    let preloadActive = true
     void (async () => {
       try {
         const now = Date.now()
@@ -251,17 +347,26 @@ export function MapeamentoItemModal({
         } else {
           const collected: CatalogEntry[] = []
           let from = 0
-          while (from < 10_000) {
+          while (from < 50_000 && preloadActive) {
             const { data, error } = await supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
               .range(from, from + 999)
             if (error || !data || data.length === 0) break
+            const pageEntries: CatalogEntry[] = []
             data.forEach((r: { Código?: string; codigo?: string; Descrição?: string; descricao?: string }) => {
               const codigo = String(r["Código"] || r.codigo || "").trim().toUpperCase()
               const descricao = String(r["Descrição"] || r.descricao || "").trim()
-              if (codigo) collected.push({ codigo, descricao })
+              if (codigo) {
+                const entry = { codigo, descricao }
+                collected.push(entry)
+                pageEntries.push(entry)
+              }
             })
+            if (pageEntries.length > 0 && preloadActive) {
+              cacheCatalogEntries(pageEntries)
+              refreshOpenDropdown()
+            }
             if (data.length < 1000) break
             from += 1000
           }
@@ -272,9 +377,10 @@ export function MapeamentoItemModal({
           }
         }
 
-        if (catalogEntries.length > 0) {
+        if (preloadActive && catalogEntries.length > 0) {
           cacheCatalogEntries(catalogEntries)
           catalogLoadedRef.current = true
+          refreshOpenDropdown()
           setItems((prev) =>
             prev.map((row) => {
               const bySku = row.sku.trim() ? catalogBySkuRef.current.get(normCode(row.sku)) : undefined
@@ -297,6 +403,7 @@ export function MapeamentoItemModal({
     })()
 
     return () => {
+      preloadActive = false
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -384,60 +491,7 @@ export function MapeamentoItemModal({
     return originAvail + editingOwnQty
   }
 
-  const sanitizeFilter = (val: string) => val.replace(/[,()]/g, " ").trim()
-
-  const filterOriginStocks = (query: string, limit = 20) => {
-    const qNorm = normCode(query)
-    const qComp = normCompact(query)
-    if (!qNorm) {
-      return availableStocks.slice(0, limit).map((s) => ({
-        codigo: s.sku,
-        descricao: getOfficialDescription(s.sku, s.descricao) || "Disponível no Chão",
-        available: s.available,
-      }))
-    }
-    const tokens = qNorm.split(" ").filter(Boolean)
-    const exact: { codigo: string; descricao: string; available: number }[] = []
-    const prefix: { codigo: string; descricao: string; available: number }[] = []
-    const partial: { codigo: string; descricao: string; available: number }[] = []
-
-    for (const s of availableStocks) {
-      const desc = getOfficialDescription(s.sku, s.descricao) || "Disponível no Chão"
-      const cNorm = normCode(s.sku)
-      const dNorm = normCode(desc)
-      const cComp = normCompact(s.sku)
-      const entry = { codigo: s.sku, descricao: desc, available: s.available }
-
-      if (cNorm === qNorm || dNorm === qNorm || (qComp && cComp === qComp)) {
-        exact.push(entry)
-      } else if (cNorm.startsWith(qNorm) || dNorm.startsWith(qNorm) || (qComp && cComp.startsWith(qComp))) {
-        prefix.push(entry)
-      } else if (
-        (qComp && cComp.includes(qComp)) ||
-        tokens.every((t) => cNorm.includes(t) || dNorm.includes(t))
-      ) {
-        partial.push(entry)
-      }
-    }
-    return [...exact, ...prefix, ...partial].slice(0, limit)
-  }
-
-  const mergeSearchResults = (
-    primary: { codigo: string; descricao: string; available?: number }[],
-    secondary: { codigo: string; descricao: string; available?: number }[],
-    limit = 15
-  ) => {
-    const seen = new Set<string>()
-    const merged: { codigo: string; descricao: string; available?: number }[] = []
-    for (const r of [...primary, ...secondary]) {
-      const key = normCode(r.codigo)
-      if (!key || seen.has(key)) continue
-      seen.add(key)
-      merged.push(r)
-      if (merged.length >= limit) break
-    }
-    return merged
-  }
+  const sanitizeFilter = (val: string) => val.replace(/[,()%_]/g, " ").trim()
 
   const handleSearchSku = async (index: number, term: string, fromFocus = false) => {
     const upper = term.toUpperCase()
@@ -476,7 +530,7 @@ export function MapeamentoItemModal({
     }
 
     // Resultados instantâneos do catálogo em memória conforme digita
-    const localMatches = findLocalCatalogMatches(upper, 15, fromFocus && !upper.trim())
+    const localMatches = findLocalCatalogMatches(upper, 25, fromFocus && !upper.trim())
     if (!upper.trim()) {
       setSearchResults(localMatches)
       setActiveSearchField(fromFocus && localMatches.length > 0 ? { index, field: "sku" } : null)
@@ -486,7 +540,7 @@ export function MapeamentoItemModal({
       setActiveSearchField({ index, field: "sku" })
     }
 
-    if (catalogLoadedRef.current && localMatches.length >= 15) {
+    if (catalogLoadedRef.current && localMatches.length >= 25) {
       return
     }
 
@@ -495,26 +549,27 @@ export function MapeamentoItemModal({
       setIsSearching(true)
       setActiveSearchField({ index, field: "sku" })
       const safeQ = sanitizeFilter(upper)
+      const wildcardQ = safeQ.split(/\s+/).filter(Boolean).join("%")
       const [byCodeRes, byDescRes, exactRes] = await Promise.all([
-        safeQ
+        wildcardQ
           ? supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
-              .ilike("Código", `%${safeQ}%`)
-              .order('"Código"', { ascending: true })
-              .limit(15)
+              .ilike("Código", `%${wildcardQ}%`)
+              .order("Código", { ascending: true })
+              .limit(25)
           : supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
-              .order('"Código"', { ascending: true })
-              .limit(15),
-        safeQ
+              .order("Código", { ascending: true })
+              .limit(25),
+        wildcardQ
           ? supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
-              .ilike("Descrição", `%${safeQ}%`)
-              .order('"Código"', { ascending: true })
-              .limit(10)
+              .ilike("Descrição", `%${wildcardQ}%`)
+              .order("Código", { ascending: true })
+              .limit(15)
           : Promise.resolve({ data: [], error: null }),
         upper.trim()
           ? supabase
@@ -547,7 +602,7 @@ export function MapeamentoItemModal({
       const combined = mergeSearchResults(
         localMatches,
         [...exactMapped, ...listMapped],
-        15
+        25
       )
       setSearchResults(combined)
 
@@ -598,7 +653,7 @@ export function MapeamentoItemModal({
     }
 
     if (enforceStockLimit) {
-      const stockMatches = filterOriginStocks(term, 20)
+      const stockMatches = filterOriginStocks(term, 25)
       setSearchResults(stockMatches)
       setActiveSearchField({ index, field: "desc" })
 
@@ -619,7 +674,7 @@ export function MapeamentoItemModal({
     }
 
     // Busca instantânea no catálogo em memória conforme digita
-    const localMatches = findLocalCatalogMatches(term, 15, fromFocus && !qDesc)
+    const localMatches = findLocalCatalogMatches(term, 25, fromFocus && !qDesc)
     if (!qDesc) {
       setSearchResults(localMatches)
       setActiveSearchField(fromFocus && localMatches.length > 0 ? { index, field: "desc" } : null)
@@ -638,7 +693,7 @@ export function MapeamentoItemModal({
           )
         )
       }
-      if (catalogLoadedRef.current && (exactLocal || localMatches.length >= 15)) {
+      if (catalogLoadedRef.current && (exactLocal || localMatches.length >= 25)) {
         return
       }
     }
@@ -652,26 +707,27 @@ export function MapeamentoItemModal({
       setIsSearching(true)
       setActiveSearchField({ index, field: "desc" })
       const descPattern = sanitizeFilter(term)
+      const wildcardDesc = descPattern.split(/\s+/).filter(Boolean).join("%")
       const [byDescRes, byCodeRes] = await Promise.all([
-        descPattern
+        wildcardDesc
           ? supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
-              .ilike("Descrição", `%${descPattern}%`)
-              .order('"Código"', { ascending: true })
-              .limit(15)
+              .ilike("Descrição", `%${wildcardDesc}%`)
+              .order("Código", { ascending: true })
+              .limit(25)
           : supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
-              .order('"Código"', { ascending: true })
-              .limit(15),
-        descPattern
+              .order("Código", { ascending: true })
+              .limit(25),
+        wildcardDesc
           ? supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
-              .ilike("Código", `%${descPattern}%`)
-              .order('"Código"', { ascending: true })
-              .limit(10)
+              .ilike("Código", `%${wildcardDesc}%`)
+              .order("Código", { ascending: true })
+              .limit(15)
           : Promise.resolve({ data: [], error: null }),
       ])
 
@@ -689,7 +745,7 @@ export function MapeamentoItemModal({
           })
         )
         cacheCatalogEntries(mapped)
-        const combined = mergeSearchResults(localMatches, mapped, 15)
+        const combined = mergeSearchResults(localMatches, mapped, 25)
         setSearchResults(combined)
 
         if (qDesc) {
