@@ -449,6 +449,35 @@ export default function ViewerDriveInModal({
     )
   }, [allObjectItems, channels, currentChannel, objectDisplayName])
 
+  const matchingChannels = useMemo(() => {
+    if (!object || isCompartment) return []
+    return channels.filter((ch) => {
+      const channelSys = resolveSystemForChannel(object, ch, systems)
+      return linkedSystem ? channelSys?.id === linkedSystem.id : !channelSys
+    })
+  }, [isCompartment, channels, object, systems, linkedSystem])
+
+  const channelOccupancyMap = useMemo(() => {
+    const map = new Map<string, number>()
+    matchingChannels.forEach((ch) => {
+      const chItems = filterItemsForDriveChannel(
+        allObjectItems,
+        ch as Parameters<typeof filterItemsForDriveChannel>[1],
+        channels as Parameters<typeof filterItemsForDriveChannel>[2],
+        objectDisplayName
+      )
+      const slots = new Set<string>()
+      chItems.forEach((it) => {
+        if ((Number(it.quantidade) || 0) <= 0) return
+        slots.add(`${Number(it.nivel) || 1}_${Number(it.profundidade) || 1}`)
+      })
+      map.set(ch.id || ch.code, slots.size)
+    })
+    return map
+  }, [matchingChannels, allObjectItems, channels, objectDisplayName])
+
+  const hasChannelSidebar = !isCompartment && matchingChannels.length > 1
+
   const occupiedCount = useMemo(() => {
     const slots = new Set<string>()
     visibleDriveItems.forEach((it) => {
@@ -656,7 +685,7 @@ export default function ViewerDriveInModal({
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.95, opacity: 0 }}
-            className="relative w-full max-w-6xl max-h-[92vh] rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl flex flex-col overflow-hidden text-slate-100"
+            className="relative w-full max-w-[96vw] 2xl:max-w-[1620px] max-h-[94vh] rounded-2xl bg-slate-900 border border-slate-800 shadow-2xl flex flex-col overflow-hidden text-slate-100"
           >
             {/* ── HEADER ────────────────────────────────────────────────────── */}
             <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-800 bg-slate-950/60 shrink-0">
@@ -760,40 +789,31 @@ export default function ViewerDriveInModal({
               </div>
             </div>
 
-            {/* ── CORPO ROLLABLE (idêntico ao Mapeamento de Posições) + PRÉVIA 3D ──────── */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-4">
-              {balanceError && (
-                <div className="mb-3 flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">
-                  <span className="flex items-center gap-2">
-                    <AlertCircle size={14} className="text-rose-400 shrink-0" />
-                    <span>{balanceError}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setBalanceError("")}
-                    className="text-rose-300 hover:text-white"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              )}
-
-              {/* Seletor de Canais do Drive-In (apenas canais do mesmo sistema) */}
-              {!isCompartment && (() => {
-                const matchingChannels = channels.filter((ch) => {
-                  const channelSys = resolveSystemForChannel(object, ch, systems)
-                  return linkedSystem ? channelSys?.id === linkedSystem.id : !channelSys
-                })
-                if (matchingChannels.length <= 1) return null
-                return (
-                  <div className="flex flex-wrap items-center gap-1.5 mb-3 pb-2 border-b border-slate-800">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
-                      Canais ({matchingChannels.length}):
+            {/* ── CORPO DO MODAL: LATERAL ESQUERDA (CANAIS) + ÁREA PRINCIPAL (GRADE & 3D) ──────── */}
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+              {/* Barra Lateral Esquerda de Canais do Drive-In */}
+              {hasChannelSidebar && (
+                <aside className="w-full lg:w-64 xl:w-72 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-950/60 flex flex-col overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-slate-800/80 flex items-center justify-between shrink-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Canais ({matchingChannels.length})
                     </span>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      {levelCount}N × {depthCount}P
+                    </span>
+                  </div>
+                  <div className="p-2.5 flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-x-hidden lg:overflow-y-auto custom-scrollbar flex-1 min-h-0">
                     {matchingChannels.map((ch, idx) => {
                       const active =
                         currentChannel?.id === ch.id || currentChannel?.code === ch.code
                       const channelSys = resolveSystemForChannel(object, ch, systems)
+                      const chKey = ch.id || ch.code
+                      const chOcc = channelOccupancyMap.get(chKey) || 0
+                      const chCap =
+                        Number(ch.capacity) ||
+                        Math.max(1, Number(ch.levels) || levelCount) *
+                          Math.max(1, Number(ch.depth) || depthCount)
+
                       return (
                         <button
                           key={ch.id || idx}
@@ -806,12 +826,12 @@ export default function ViewerDriveInModal({
                             })
                           }
                           className={cn(
-                            "px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors flex items-center gap-1.5 cursor-pointer",
+                            "shrink-0 lg:shrink lg:w-full px-3 py-2 rounded-xl text-xs font-bold border transition-all flex items-center justify-between gap-2 text-left cursor-pointer",
                             active
-                              ? "bg-blue-600 border-blue-500 text-white shadow-sm"
+                              ? "bg-blue-600 border-blue-500 text-white shadow-md shadow-blue-950/50"
                               : channelSys
-                              ? "bg-slate-800/90 border-slate-600 text-slate-200 hover:text-white"
-                              : "bg-slate-900/60 border-slate-800 text-slate-500 hover:text-slate-300"
+                              ? "bg-slate-900/90 border-slate-700/80 text-slate-200 hover:bg-slate-800 hover:text-white"
+                              : "bg-slate-900/50 border-slate-800 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
                           )}
                           title={
                             channelSys
@@ -819,21 +839,53 @@ export default function ViewerDriveInModal({
                               : "Canal sem sistema vinculado"
                           }
                         >
-                          {channelSys && (
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: channelSys.color }}
-                            />
-                          )}
-                          <span>{ch.name || ch.code || `Canal ${idx + 1}`}</span>
+                          <span className="flex items-center gap-2 min-w-0">
+                            {channelSys && (
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
+                                style={{ backgroundColor: channelSys.color }}
+                              />
+                            )}
+                            <span className="truncate">
+                              {ch.name || ch.code || `Canal ${idx + 1}`}
+                            </span>
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded border",
+                              active
+                                ? "bg-blue-700/80 border-blue-400/40 text-blue-50"
+                                : "bg-slate-950/80 border-slate-800 text-slate-400"
+                            )}
+                          >
+                            {chOcc}/{chCap}
+                          </span>
                         </button>
                       )
                     })}
                   </div>
-                )
-              })()}
+                </aside>
+              )}
 
-              <LocalErrorBoundary fallbackTitle="Erro ao carregar conteúdo da posição">
+              {/* Área Principal (Grade do Canal + Prévia 3D) */}
+              <div className="flex-1 min-w-0 overflow-y-auto custom-scrollbar p-4">
+                {balanceError && (
+                  <div className="mb-3 flex items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-rose-950/70 border border-rose-700/60 text-xs text-rose-200">
+                    <span className="flex items-center gap-2">
+                      <AlertCircle size={14} className="text-rose-400 shrink-0" />
+                      <span>{balanceError}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBalanceError("")}
+                      className="text-rose-300 hover:text-white"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+
+                <LocalErrorBoundary fallbackTitle="Erro ao carregar conteúdo da posição">
                 {isCompartment ? (
                   <CompartmentRelationView
                     mapeamentoId={objectMapeamentoKey}
@@ -907,7 +959,8 @@ export default function ViewerDriveInModal({
                     }
                   />
                 )}
-              </LocalErrorBoundary>
+                </LocalErrorBoundary>
+              </div>
             </div>
           </motion.div>
         </div>

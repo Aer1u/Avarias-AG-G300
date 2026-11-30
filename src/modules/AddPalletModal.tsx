@@ -54,7 +54,7 @@ function AddPalletModalContent({
   const [currentTime] = useState<string>(() =>
     new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
   );
-  const [activeSearchIndex, setActiveSearchIndex] = useState<number | null>(null);
+  const [activeSearch, setActiveSearch] = useState<{ index: number; field: 'sku' | 'desc' } | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [descBySku, setDescBySku] = useState<Record<string, string>>({});
   const [catalogStocks, setCatalogStocks] = useState<{ produto: string; available: number; descricao?: string }[]>([]);
@@ -66,7 +66,7 @@ function AddPalletModalContent({
   } | null>(null);
 
   const dropdownRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const dropdownPortalRef = useRef<HTMLDivElement | null>(null);
 
   const slotsCount = selectedSlotsCount > 0 ? selectedSlotsCount : 1;
@@ -106,11 +106,11 @@ function AddPalletModalContent({
   }, []);
 
   const updateDropdownPosition = useCallback(() => {
-    if (activeSearchIndex === null) {
+    if (!activeSearch) {
       setDropdownRect(null);
       return;
     }
-    const el = inputRefs.current[activeSearchIndex];
+    const el = inputRefs.current[`${activeSearch.index}-${activeSearch.field}`];
     if (!el) {
       setDropdownRect(null);
       return;
@@ -121,7 +121,7 @@ function AddPalletModalContent({
     const spaceBelow = viewportH - rect.bottom;
     const spaceAbove = rect.top;
     const placeAbove = spaceBelow < 240 && spaceAbove > spaceBelow;
-    const desiredW = Math.min(Math.max(rect.width * 1.45, 320), viewportW - 24);
+    const desiredW = Math.min(Math.max(rect.width * 1.45, 340), viewportW - 24);
     const clampedLeft = Math.max(12, Math.min(rect.left, viewportW - desiredW - 12));
     setDropdownRect({
       top: placeAbove ? rect.top - 4 : rect.bottom + 4,
@@ -129,10 +129,10 @@ function AddPalletModalContent({
       width: desiredW,
       placeAbove,
     });
-  }, [activeSearchIndex]);
+  }, [activeSearch]);
 
   useEffect(() => {
-    if (activeSearchIndex === null) return;
+    if (!activeSearch) return;
     const rafId = window.requestAnimationFrame(updateDropdownPosition);
     window.addEventListener('scroll', updateDropdownPosition, true);
     window.addEventListener('resize', updateDropdownPosition);
@@ -141,7 +141,7 @@ function AddPalletModalContent({
       window.removeEventListener('scroll', updateDropdownPosition, true);
       window.removeEventListener('resize', updateDropdownPosition);
     };
-  }, [activeSearchIndex, items.length, updateDropdownPosition]);
+  }, [activeSearch, items.length, updateDropdownPosition]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -149,7 +149,7 @@ function AddPalletModalContent({
       const target = e.target as Node;
       const isInsideAny = dropdownRefs.current.some(ref => ref && ref.contains(target));
       const isInsidePortal = Boolean(dropdownPortalRef.current && dropdownPortalRef.current.contains(target));
-      if (!isInsideAny && !isInsidePortal) setActiveSearchIndex(null);
+      if (!isInsideAny && !isInsidePortal) setActiveSearch(null);
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -165,6 +165,7 @@ function AddPalletModalContent({
     const qComp = normSkuCompact(query);
     if (!qNorm) return sourceList.slice(0, 20);
 
+    const tokens = qNorm.split(/\s+/).filter(Boolean);
     const exact: typeof sourceList = [];
     const prefix: typeof sourceList = [];
     const partial: typeof sourceList = [];
@@ -173,11 +174,14 @@ function AddPalletModalContent({
       const pNorm = normText(s.produto);
       const pComp = normSkuCompact(s.produto);
       const dNorm = normText(getStockDescription(s));
-      if (pNorm === qNorm || (qComp && pComp === qComp)) {
+      if (pNorm === qNorm || dNorm === qNorm || (qComp && pComp === qComp)) {
         exact.push(s);
       } else if (pNorm.startsWith(qNorm) || (qComp && pComp.startsWith(qComp)) || dNorm.startsWith(qNorm)) {
         prefix.push(s);
-      } else if (pNorm.includes(qNorm) || (qComp && pComp.includes(qComp)) || dNorm.includes(qNorm)) {
+      } else if (
+        (qComp && pComp.includes(qComp)) ||
+        tokens.every((t) => pNorm.includes(t) || dNorm.includes(t))
+      ) {
         partial.push(s);
       }
     }
@@ -199,8 +203,44 @@ function AddPalletModalContent({
   };
 
   const handleChangeSku = (id: string, sku: string, descricao?: string) => {
-    const resolvedDesc = descricao || descBySku[normSkuCompact(sku)] || '';
-    setItems(prev => prev.map(i => i.id === id ? { ...i, sku, descricao: resolvedDesc || i.descricao, qty: '' } : i));
+    const exactStock = sourceList.find(s => normSkuCompact(s.produto) === normSkuCompact(sku));
+    const resolvedDesc = descricao ?? (exactStock ? getStockDescription(exactStock) : descBySku[normSkuCompact(sku)] || '');
+    setItems(prev => prev.map(i => {
+      if (i.id !== id) return i;
+      const skuChanged = normSkuCompact(i.sku) !== normSkuCompact(sku);
+      return { ...i, sku, descricao: !sku.trim() ? '' : resolvedDesc, qty: skuChanged ? '' : i.qty };
+    }));
+  };
+
+  const handleChangeDescription = (id: string, descText: string) => {
+    const qNorm = normText(descText);
+    const matching = qNorm ? getFilteredStocks(descText) : [];
+    const exactMatch = qNorm ? matching.find(s => normText(getStockDescription(s)) === qNorm) : undefined;
+    const autoMatch = exactMatch || (matching.length === 1 && descText.trim().length >= 2 ? matching[0] : undefined);
+
+    setItems(prev => prev.map(i => {
+      if (i.id !== id) return i;
+      if (!qNorm) {
+        return { ...i, descricao: descText, sku: '', qty: '' };
+      }
+      if (autoMatch) {
+        const skuChanged = normSkuCompact(i.sku) !== normSkuCompact(autoMatch.produto);
+        return {
+          ...i,
+          descricao: descText,
+          sku: autoMatch.produto,
+          qty: skuChanged ? '' : i.qty,
+        };
+      }
+      const curDescNorm = normText(i.sku ? descBySku[normSkuCompact(i.sku)] || '' : '');
+      const keepsSku = Boolean(curDescNorm && curDescNorm === qNorm);
+      return {
+        ...i,
+        descricao: descText,
+        sku: keepsSku ? i.sku : '',
+        qty: keepsSku ? i.qty : '',
+      };
+    }));
   };
 
   const handleChangeQtyRaw = (id: string, field: 'qty', val: string) => {
@@ -244,7 +284,7 @@ function AddPalletModalContent({
           initial={{ opacity: 0, scale: 0.97, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.97, y: 16 }}
-          className="bg-white dark:bg-[#0d131f] w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col relative z-10 border border-slate-200 dark:border-slate-800/80 max-h-[92vh] overflow-y-auto"
+          className="bg-white dark:bg-[#0d131f] w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col relative z-10 border border-slate-200 dark:border-slate-800/80 max-h-[92vh] overflow-y-auto"
         >
           <div className="flex items-center justify-between px-3 py-3 sm:px-5 sm:py-4 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-800/20 rounded-t-2xl">
             <div className="flex items-center gap-2 sm:gap-3">
@@ -265,12 +305,13 @@ function AddPalletModalContent({
           </div>
 
           <div className="w-full overflow-x-auto custom-scrollbar">
-            <table className="w-full min-w-[400px] sm:min-w-0 text-sm border-collapse">
+            <table className="w-full min-w-[540px] sm:min-w-0 text-sm border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700/50">
-                  <th className="text-left px-4 py-2.5 text-[10px] font-light text-slate-400 uppercase tracking-widest w-[50%]">Código</th>
-                  <th className="text-center px-2 py-2.5 text-[10px] font-light text-slate-400 uppercase tracking-widest w-[20%]">Disp.</th>
-                  <th className="text-center px-2 py-2.5 text-[10px] font-light text-slate-400 uppercase tracking-widest w-[20%]">Total</th>
+                  <th className="text-left px-3 py-2.5 text-[10px] font-light text-slate-400 uppercase tracking-widest w-[28%]">Código</th>
+                  <th className="text-left px-3 py-2.5 text-[10px] font-light text-slate-400 uppercase tracking-widest w-[36%]">Descrição</th>
+                  <th className="text-center px-2 py-2.5 text-[10px] font-light text-slate-400 uppercase tracking-widest w-[14%]">Disp.</th>
+                  <th className="text-center px-2 py-2.5 text-[10px] font-light text-slate-400 uppercase tracking-widest w-[16%]">Total</th>
                   <th className="w-8" />
                 </tr>
               </thead>
@@ -278,27 +319,32 @@ function AddPalletModalContent({
                 {items.map((item, index) => {
                   const stockInfo = availableStocks.find(s => normSkuCompact(s.produto) === normSkuCompact(item.sku));
                   const isMaxedOut = !ignoreStockValidation && typeof item.qty === 'number' && stockInfo && item.qty >= stockInfo.available;
-                  const isActive = activeSearchIndex === index;
+                  const isSkuActive = activeSearch?.index === index && activeSearch.field === 'sku';
+                  const isDescActive = activeSearch?.index === index && activeSearch.field === 'desc';
 
                   return (
-                    <tr key={item.id} className="border-b border-slate-100 dark:border-slate-800 last:border-0 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                      <td className={cn("px-3 py-2 relative", isActive ? "z-50" : "z-10")} ref={el => { dropdownRefs.current[index] = el as HTMLDivElement | null; }}>
+                    <tr
+                      key={item.id}
+                      ref={el => { dropdownRefs.current[index] = el as HTMLDivElement | null; }}
+                      className="border-b border-slate-100 dark:border-slate-800 last:border-0 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors"
+                    >
+                      <td className={cn("px-2.5 py-2 relative", isSkuActive ? "z-50" : "z-10")}>
                         <input
-                          ref={el => { inputRefs.current[index] = el; }}
+                          ref={el => { inputRefs.current[`${index}-sku`] = el; }}
                           type="text"
                           value={item.sku}
                           onChange={(e) => {
                             const val = e.target.value.toUpperCase();
                             handleChangeSku(item.id, val);
-                            setActiveSearchIndex(index);
+                            setActiveSearch({ index, field: 'sku' });
                             setSelectedIndex(0);
                           }}
                           onFocus={() => {
-                            setActiveSearchIndex(index);
+                            setActiveSearch({ index, field: 'sku' });
                             setSelectedIndex(0);
                           }}
                           onKeyDown={(e) => {
-                            if (activeSearchIndex === index) {
+                            if (isSkuActive) {
                               const filtered = getFilteredStocks(item.sku);
                               if (e.key === 'ArrowDown') {
                                 e.preventDefault();
@@ -310,14 +356,52 @@ function AddPalletModalContent({
                                 e.preventDefault();
                                 const picked = filtered[selectedIndex];
                                 handleChangeSku(item.id, picked.produto, getStockDescription(picked));
-                                setActiveSearchIndex(null);
+                                setActiveSearch(null);
                               } else if (e.key === 'Escape') {
-                                setActiveSearchIndex(null);
+                                setActiveSearch(null);
                               }
                             }
                           }}
                           className="w-full h-9 px-3 rounded-lg border bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-xs font-light font-mono outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
-                          placeholder="Buscar código ou descrição..."
+                          placeholder="Buscar código..."
+                        />
+                      </td>
+                      <td className={cn("px-2.5 py-2 relative", isDescActive ? "z-50" : "z-10")}>
+                        <input
+                          ref={el => { inputRefs.current[`${index}-desc`] = el; }}
+                          type="text"
+                          value={item.descricao || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            handleChangeDescription(item.id, val);
+                            setActiveSearch({ index, field: 'desc' });
+                            setSelectedIndex(0);
+                          }}
+                          onFocus={() => {
+                            setActiveSearch({ index, field: 'desc' });
+                            setSelectedIndex(0);
+                          }}
+                          onKeyDown={(e) => {
+                            if (isDescActive) {
+                              const filtered = getFilteredStocks(item.descricao || '');
+                              if (e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                setSelectedIndex(p => (p + 1) % (filtered.length || 1));
+                              } else if (e.key === 'ArrowUp') {
+                                e.preventDefault();
+                                setSelectedIndex(p => (p - 1 + (filtered.length || 1)) % (filtered.length || 1));
+                              } else if (e.key === 'Enter' && filtered[selectedIndex]) {
+                                e.preventDefault();
+                                const picked = filtered[selectedIndex];
+                                handleChangeSku(item.id, picked.produto, getStockDescription(picked));
+                                setActiveSearch(null);
+                              } else if (e.key === 'Escape') {
+                                setActiveSearch(null);
+                              }
+                            }
+                          }}
+                          className="w-full h-9 px-3 rounded-lg border bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-xs font-light outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
+                          placeholder="Buscar descrição..."
                         />
                       </td>
                       <td className="px-2 py-2 text-center">
@@ -363,12 +447,13 @@ function AddPalletModalContent({
       </div>
 
       {typeof document !== 'undefined' &&
-        activeSearchIndex !== null &&
+        activeSearch &&
         dropdownRect &&
-        items[activeSearchIndex] &&
+        items[activeSearch.index] &&
         (() => {
-          const activeItem = items[activeSearchIndex];
-          const filtered = getFilteredStocks(activeItem.sku);
+          const activeItem = items[activeSearch.index];
+          const queryTerm = activeSearch.field === 'desc' ? (activeItem.descricao || '') : activeItem.sku;
+          const filtered = getFilteredStocks(queryTerm);
           return createPortal(
             <div
               ref={dropdownPortalRef}
@@ -384,7 +469,9 @@ function AddPalletModalContent({
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden"
             >
               <div className="px-3 py-1.5 bg-slate-50 dark:bg-slate-950/80 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                <span>Possíveis Resultados ({filtered.length})</span>
+                <span>
+                  {activeSearch.field === 'desc' ? 'Possíveis Códigos' : 'Possíveis Resultados'} ({filtered.length})
+                </span>
               </div>
               <div className="max-h-56 overflow-y-auto custom-scrollbar">
                 {filtered.map((stock, idx) => {
@@ -396,7 +483,7 @@ function AddPalletModalContent({
                       onMouseDown={(e) => {
                         e.preventDefault();
                         handleChangeSku(activeItem.id, stock.produto, desc);
-                        setActiveSearchIndex(null);
+                        setActiveSearch(null);
                       }}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       className={cn(
@@ -405,13 +492,28 @@ function AddPalletModalContent({
                       )}
                     >
                       <div className="min-w-0">
-                        <span className="text-xs font-semibold font-mono text-slate-900 dark:text-white block">
-                          {stock.produto}
-                        </span>
-                        {desc && (
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate block mt-0.5">
-                            {desc}
-                          </span>
+                        {activeSearch.field === 'desc' ? (
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-semibold font-mono px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 shrink-0">
+                              {stock.produto}
+                            </span>
+                            {desc && (
+                              <span className="text-[11px] text-slate-700 dark:text-slate-200 truncate block">
+                                {desc}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <span className="text-xs font-semibold font-mono text-slate-900 dark:text-white block">
+                              {stock.produto}
+                            </span>
+                            {desc && (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate block mt-0.5">
+                                {desc}
+                              </span>
+                            )}
+                          </>
                         )}
                       </div>
                       {!ignoreStockValidation && (

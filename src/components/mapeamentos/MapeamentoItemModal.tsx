@@ -193,7 +193,7 @@ export function MapeamentoItemModal({
     if (lastInitializedKeyRef.current === editSessionKey) return
     lastInitializedKeyRef.current = editSessionKey
 
-    // Semeia cache com os SKUs do saldo disponível no Chão
+    // Semeia cache com os SKUs do saldo disponível no Chão e catálogo global já carregado
     if (availableStocks.length > 0) {
       cacheCatalogEntries(
         availableStocks.map((s) => ({
@@ -201,6 +201,10 @@ export function MapeamentoItemModal({
           descricao: s.descricao || "",
         }))
       )
+    }
+    if (cachedGlobalCatalog.length > 0) {
+      cacheCatalogEntries(cachedGlobalCatalog)
+      catalogLoadedRef.current = true
     }
 
     const timer = setTimeout(() => {
@@ -491,12 +495,12 @@ export function MapeamentoItemModal({
       setIsSearching(true)
       setActiveSearchField({ index, field: "sku" })
       const safeQ = sanitizeFilter(upper)
-      const [{ data, error }, exactRes] = await Promise.all([
+      const [byCodeRes, byDescRes, exactRes] = await Promise.all([
         safeQ
           ? supabase
               .from("base_codigos")
               .select('"Código", "Descrição"')
-              .or(`"Código".ilike.%${safeQ}%,"Descrição".ilike.%${safeQ}%`)
+              .ilike("Código", `%${safeQ}%`)
               .order('"Código"', { ascending: true })
               .limit(15)
           : supabase
@@ -504,6 +508,14 @@ export function MapeamentoItemModal({
               .select('"Código", "Descrição"')
               .order('"Código"', { ascending: true })
               .limit(15),
+        safeQ
+          ? supabase
+              .from("base_codigos")
+              .select('"Código", "Descrição"')
+              .ilike("Descrição", `%${safeQ}%`)
+              .order('"Código"', { ascending: true })
+              .limit(10)
+          : Promise.resolve({ data: [], error: null }),
         upper.trim()
           ? supabase
               .from("base_codigos")
@@ -515,7 +527,11 @@ export function MapeamentoItemModal({
 
       if (reqId !== searchSeqRef.current) return
 
-      const listMapped = (!error && data ? data : []).map(
+      const rawRows = [
+        ...(!byCodeRes.error && byCodeRes.data ? byCodeRes.data : []),
+        ...(!byDescRes.error && byDescRes.data ? byDescRes.data : []),
+      ]
+      const listMapped = rawRows.map(
         (r: { Código?: string; codigo?: string; Descrição?: string; descricao?: string }) => ({
           codigo: String(r["Código"] || r.codigo || "").trim().toUpperCase(),
           descricao: String(r["Descrição"] || r.descricao || "").trim(),
@@ -636,23 +652,37 @@ export function MapeamentoItemModal({
       setIsSearching(true)
       setActiveSearchField({ index, field: "desc" })
       const descPattern = sanitizeFilter(term)
-      const { data, error } = descPattern
-        ? await supabase
-            .from("base_codigos")
-            .select('"Código", "Descrição"')
-            .or(`"Descrição".ilike.%${descPattern}%,"Código".ilike.%${descPattern}%`)
-            .order('"Código"', { ascending: true })
-            .limit(15)
-        : await supabase
-            .from("base_codigos")
-            .select('"Código", "Descrição"')
-            .order('"Código"', { ascending: true })
-            .limit(15)
+      const [byDescRes, byCodeRes] = await Promise.all([
+        descPattern
+          ? supabase
+              .from("base_codigos")
+              .select('"Código", "Descrição"')
+              .ilike("Descrição", `%${descPattern}%`)
+              .order('"Código"', { ascending: true })
+              .limit(15)
+          : supabase
+              .from("base_codigos")
+              .select('"Código", "Descrição"')
+              .order('"Código"', { ascending: true })
+              .limit(15),
+        descPattern
+          ? supabase
+              .from("base_codigos")
+              .select('"Código", "Descrição"')
+              .ilike("Código", `%${descPattern}%`)
+              .order('"Código"', { ascending: true })
+              .limit(10)
+          : Promise.resolve({ data: [], error: null }),
+      ])
 
       if (reqId !== searchSeqRef.current) return
 
-      if (!error && data && data.length > 0) {
-        const mapped = data.map(
+      const combinedRaw = [
+        ...(!byDescRes.error && byDescRes.data ? byDescRes.data : []),
+        ...(!byCodeRes.error && byCodeRes.data ? byCodeRes.data : []),
+      ]
+      if (combinedRaw.length > 0) {
+        const mapped = combinedRaw.map(
           (r: { Código?: string; codigo?: string; Descrição?: string; descricao?: string }) => ({
             codigo: String(r["Código"] || r.codigo || "").trim().toUpperCase(),
             descricao: String(r["Descrição"] || r.descricao || "").trim(),
@@ -1330,7 +1360,12 @@ export function MapeamentoItemModal({
           >
             <div className="px-3 py-1.5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
               <span>
-                {enforceStockLimit ? "Saldo no Chão" : "Possíveis Resultados"} ({searchResults.length})
+                {enforceStockLimit
+                  ? "Saldo no Chão"
+                  : activeSearchField.field === "desc"
+                  ? "Possíveis Códigos"
+                  : "Possíveis Resultados"}{" "}
+                ({searchResults.length})
               </span>
               {isSearching && (
                 <span className="text-blue-400 normal-case font-medium animate-pulse">
@@ -1359,12 +1394,14 @@ export function MapeamentoItemModal({
                     <div className="min-w-0">
                       {activeSearchField.field === "desc" ? (
                         <>
-                          <p className="text-[11px] font-medium text-slate-100 truncate">
-                            {res.descricao || "Sem descrição"}
-                          </p>
-                          <p className="font-mono font-bold text-[10px] text-blue-400 mt-0.5">
-                            SKU: {res.codigo}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-[11px] px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 shrink-0">
+                              {res.codigo}
+                            </span>
+                            <p className="text-[11px] font-medium text-slate-100 truncate">
+                              {res.descricao || "Sem descrição"}
+                            </p>
+                          </div>
                         </>
                       ) : (
                         <>
