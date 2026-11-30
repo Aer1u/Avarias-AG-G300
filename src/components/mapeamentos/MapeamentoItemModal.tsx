@@ -50,8 +50,13 @@ export interface MapeamentoItemModalProps {
   depthLabel?: string
 }
 
-export function MapeamentoItemModal({
-  isOpen,
+export function MapeamentoItemModal(props: MapeamentoItemModalProps) {
+  if (!props.isOpen) return null
+  const editSessionKey = `${props.posicao}|${props.nivelInicial}|${props.profundidadeInicial}|${props.itemParaEditar?.id || ""}|${(props.itensParaEditar || []).map((i) => i.id).join(",")}`
+  return <MapeamentoItemModalContent key={editSessionKey} {...props} />
+}
+
+function MapeamentoItemModalContent({
   onClose,
   onSave,
   config,
@@ -68,13 +73,52 @@ export function MapeamentoItemModal({
   levelLabel,
   depthLabel,
 }: MapeamentoItemModalProps) {
-  const [currentPosicao, setCurrentPosicao] = useState(posicao || posicoesDisponiveis[0] || "")
-  const [destinationLevel, setDestinationLevel] = useState<number>(nivelInicial)
-  const [destinationDepth, setDestinationDepth] = useState<number>(profundidadeInicial)
+  const initialItemsToLoad =
+    itensParaEditar && itensParaEditar.length > 0
+      ? itensParaEditar
+      : itemParaEditar
+      ? [itemParaEditar]
+      : null
 
-  const [items, setItems] = useState<PalletItemRow[]>([
-    { id: "1", sku: "", descricao: "", qty: "", customValues: {} },
-  ])
+  const [currentPosicao, setCurrentPosicao] = useState(
+    initialItemsToLoad?.[0]?.posicao || posicao || posicoesDisponiveis[0] || ""
+  )
+  const [destinationLevel, setDestinationLevel] = useState<number>(
+    initialItemsToLoad?.[0] ? (isOpenSpace ? 0 : Number(initialItemsToLoad[0].nivel) || 1) : nivelInicial
+  )
+  const [destinationDepth, setDestinationDepth] = useState<number>(
+    initialItemsToLoad?.[0] ? (isOpenSpace ? 0 : Number(initialItemsToLoad[0].profundidade) || 1) : profundidadeInicial
+  )
+
+  const [items, setItems] = useState<PalletItemRow[]>(() => {
+    if (initialItemsToLoad && initialItemsToLoad.length > 0) {
+      return initialItemsToLoad.map((it) => {
+        const skuStr = String(it.sku || "")
+        const cached = cachedGlobalCatalog.find(
+          (c) => c.codigo.trim().toUpperCase() === skuStr.trim().toUpperCase()
+        )
+        const fromStock = availableStocks.find(
+          (s) => s.sku.trim().toUpperCase() === skuStr.trim().toUpperCase()
+        )
+        const fallbackDesc = String(it.descricao || "")
+        const up = fallbackDesc.trim().toUpperCase()
+        const resolvedDesc =
+          cached?.descricao ||
+          (fromStock?.descricao && fromStock.descricao.trim().toUpperCase() !== "ITEM MAPEADO" && fromStock.descricao.trim().toUpperCase() !== "ITEM DO SISTEMA"
+            ? fromStock.descricao.trim()
+            : "") ||
+          (!up || up === "ITEM MAPEADO" || up === "ITEM DO SISTEMA" ? "" : fallbackDesc)
+        return {
+          id: it.id,
+          sku: skuStr,
+          descricao: resolvedDesc,
+          qty: Number(it.quantidade) || 1,
+          customValues: it.customValues || {},
+        }
+      })
+    }
+    return [{ id: "row_1", sku: "", descricao: "", qty: "", customValues: {} }]
+  })
 
   // Busca na base_codigos (ou saldo disponível na origem quando enforceStockLimit=true)
   const [activeSearchField, setActiveSearchField] = useState<{ index: number; field: "sku" | "desc" } | null>(null)
@@ -129,10 +173,14 @@ export function MapeamentoItemModal({
       const rawDesc = String(entry.descricao || "").trim()
       if (!codigo) return
       const skuKey = normCode(codigo)
-      const existing = catalogBySkuRef.current.get(skuKey)
+      const compKey = normCompact(codigo)
+      const existing = catalogBySkuRef.current.get(skuKey) || (compKey ? catalogBySkuRef.current.get(compKey) : undefined)
       const bestDesc = !isPlaceholderDesc(rawDesc) ? rawDesc : existing?.descricao || ""
       const normalizedEntry: CatalogEntry = { codigo, descricao: bestDesc }
       catalogBySkuRef.current.set(skuKey, normalizedEntry)
+      if (compKey) {
+        catalogBySkuRef.current.set(compKey, normalizedEntry)
+      }
       if (bestDesc) {
         catalogByDescRef.current.set(normCode(bestDesc), normalizedEntry)
       }
@@ -183,10 +231,13 @@ export function MapeamentoItemModal({
 
   const getOfficialDescription = (sku: string, fallbackDesc?: string): string => {
     const key = normCode(sku)
+    const compKey = normCompact(sku)
     if (!key) return fallbackDesc || ""
-    const cached = catalogBySkuRef.current.get(key)
+    const cached = catalogBySkuRef.current.get(key) || (compKey ? catalogBySkuRef.current.get(compKey) : undefined)
     if (cached?.descricao) return cached.descricao
-    const fromStock = availableStocks.find((s) => normCode(s.sku) === key)
+    const fromStock = availableStocks.find(
+      (s) => normCode(s.sku) === key || (compKey && normCompact(s.sku) === compKey)
+    )
     if (fromStock?.descricao && !isPlaceholderDesc(fromStock.descricao)) {
       return fromStock.descricao.trim()
     }
@@ -253,25 +304,9 @@ export function MapeamentoItemModal({
     return merged
   }
 
-  const itemsToLoad = (itensParaEditar && itensParaEditar.length > 0)
-    ? itensParaEditar
-    : itemParaEditar
-    ? [itemParaEditar]
-    : null
-
-  const editSessionKey = isOpen
-    ? `${posicao}|${nivelInicial}|${profundidadeInicial}|${itemParaEditar?.id || ""}|${(itensParaEditar || []).map((i) => i.id).join(",")}`
-    : ""
-  const lastInitializedKeyRef = useRef<string>("")
+  const itemsToLoad = initialItemsToLoad
 
   useEffect(() => {
-    if (!isOpen) {
-      lastInitializedKeyRef.current = ""
-      return
-    }
-    if (lastInitializedKeyRef.current === editSessionKey) return
-    lastInitializedKeyRef.current = editSessionKey
-
     // Semeia cache com os SKUs do saldo disponível no Chão e catálogo global já carregado
     if (availableStocks.length > 0) {
       cacheCatalogEntries(
@@ -285,40 +320,6 @@ export function MapeamentoItemModal({
       cacheCatalogEntries(cachedGlobalCatalog)
       catalogLoadedRef.current = true
     }
-
-    const timer = setTimeout(() => {
-      if (itemsToLoad && itemsToLoad.length > 0) {
-        const first = itemsToLoad[0]
-        setCurrentPosicao(first.posicao || posicao || posicoesDisponiveis[0] || "")
-        setDestinationLevel(isOpenSpace ? 0 : Number(first.nivel) || 1)
-        setDestinationDepth(isOpenSpace ? 0 : Number(first.profundidade) || 1)
-        setItems(
-          itemsToLoad.map(it => ({
-            id: it.id,
-            sku: String(it.sku || ""),
-            descricao: getOfficialDescription(String(it.sku || ""), String(it.descricao || "")),
-            qty: Number(it.quantidade) || 1,
-            customValues: it.customValues || {},
-          }))
-        )
-      } else {
-        setCurrentPosicao(posicao || posicoesDisponiveis[0] || "")
-        setDestinationLevel(nivelInicial)
-        setDestinationDepth(profundidadeInicial)
-        setItems([
-          {
-            id: "row_1",
-            sku: "",
-            descricao: "",
-            qty: "",
-            customValues: {},
-          },
-        ])
-      }
-      setActiveSearchField(null)
-      setSearchResults([])
-      setValidationError("")
-    }, 0)
 
     const refreshOpenDropdown = () => {
       const active = activeSearchFieldRef.current
@@ -404,10 +405,9 @@ export function MapeamentoItemModal({
 
     return () => {
       preloadActive = false
-      clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, editSessionKey])
+  }, [])
 
   const updateDropdownPosition = useCallback(() => {
     if (!activeSearchField) {
@@ -439,14 +439,16 @@ export function MapeamentoItemModal({
   useEffect(() => {
     if (!activeSearchField) return
     const rafId = window.requestAnimationFrame(updateDropdownPosition)
+    const timerId = window.setTimeout(updateDropdownPosition, 160)
     window.addEventListener("scroll", updateDropdownPosition, true)
     window.addEventListener("resize", updateDropdownPosition)
     return () => {
       window.cancelAnimationFrame(rafId)
+      window.clearTimeout(timerId)
       window.removeEventListener("scroll", updateDropdownPosition, true)
       window.removeEventListener("resize", updateDropdownPosition)
     }
-  }, [activeSearchField, items.length, updateDropdownPosition])
+  }, [activeSearchField, items.length, searchResults.length, updateDropdownPosition])
 
   // Fechar dropdown ao clicar fora
   useEffect(() => {
@@ -459,8 +461,6 @@ export function MapeamentoItemModal({
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
-
-  if (!isOpen) return null
 
   const handleAddItem = () => {
     setItems(prev => [
@@ -1032,14 +1032,16 @@ export function MapeamentoItemModal({
   const isMix = items.filter(i => i.sku.trim() !== "").length > 1
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-[260] flex items-center justify-center p-2 sm:p-4 bg-slate-950/85">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.97, y: 14 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.97, y: 14 }}
-          className="bg-slate-900 border border-slate-800 w-full max-w-3xl rounded-3xl shadow-2xl flex flex-col relative z-10 max-h-[92vh] overflow-hidden"
-        >
+    <>
+      <AnimatePresence>
+        <div key="mapeamento-item-modal-overlay" className="fixed inset-0 z-[260] flex items-center justify-center p-2 sm:p-4 bg-slate-950/85">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 14 }}
+            onAnimationComplete={updateDropdownPosition}
+            className="bg-slate-900 border border-slate-800 w-full max-w-3xl rounded-3xl shadow-2xl flex flex-col relative z-10 max-h-[92vh] overflow-hidden"
+          >
           {/* Header estilo G300 */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/60 shrink-0">
             <div className="flex items-center gap-3">
@@ -1395,8 +1397,9 @@ export function MapeamentoItemModal({
           </div>
         </motion.div>
       </div>
+      </AnimatePresence>
 
-      {/* Portal do Dropdown de Sugestões (sem recorte de overflow por tabela/modal) */}
+      {/* Portal do Dropdown de Sugestões fora de AnimatePresence (ReactPortal não passa em isValidElement) */}
       {typeof document !== "undefined" &&
         activeSearchField &&
         dropdownRect &&
@@ -1492,6 +1495,6 @@ export function MapeamentoItemModal({
           </div>,
           document.body
         )}
-    </AnimatePresence>
+    </>
   )
 }

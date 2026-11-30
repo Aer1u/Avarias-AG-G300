@@ -10,6 +10,7 @@
 "use client"
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
+import { createPortal } from "react-dom"
 import {
   X,
   Plus,
@@ -108,12 +109,48 @@ const ProductAutocompleteCell = React.memo(function ProductAutocompleteCell({
   const [results, setResults] = useState<BaseCodigoItem[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedIdx, setSelectedIdx] = useState(0)
+  const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number; placeAbove: boolean } | null>(null)
   const timerRef = useRef<NodeJS.Timeout | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const portalRef = useRef<HTMLDivElement>(null)
+
+  const updatePosition = useCallback(() => {
+    if (!isOpen || !inputRef.current) {
+      setDropdownRect(null)
+      return
+    }
+    const rect = inputRef.current.getBoundingClientRect()
+    const spaceBelow = window.innerHeight - rect.bottom
+    const placeAbove = spaceBelow < 220 && rect.top > spaceBelow
+    const width = Math.min(Math.max(rect.width, 300), window.innerWidth - 24)
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))
+    setDropdownRect({
+      top: placeAbove ? rect.top - 4 : rect.bottom + 4,
+      left,
+      width,
+      placeAbove,
+    })
+  }, [isOpen])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const rafId = window.requestAnimationFrame(updatePosition)
+    window.addEventListener("scroll", updatePosition, true)
+    window.addEventListener("resize", updatePosition)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      window.removeEventListener("scroll", updatePosition, true)
+      window.removeEventListener("resize", updatePosition)
+    }
+  }, [isOpen, updatePosition])
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      const insideInput = Boolean(containerRef.current && containerRef.current.contains(target))
+      const insidePortal = Boolean(portalRef.current && portalRef.current.contains(target))
+      if (!insideInput && !insidePortal) {
         setIsOpen(false)
       }
     }
@@ -182,6 +219,7 @@ const ProductAutocompleteCell = React.memo(function ProductAutocompleteCell({
   return (
     <div ref={containerRef} className="relative w-full">
       <input
+        ref={inputRef}
         type="text"
         value={val}
         onChange={(e) => handleChange(e.target.value)}
@@ -231,47 +269,63 @@ const ProductAutocompleteCell = React.memo(function ProductAutocompleteCell({
         </div>
       )}
 
-      {isOpen && (
-        <div className="absolute left-0 top-full mt-1 z-[200] w-72 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden py-1">
-          <div className="px-2.5 py-1 bg-slate-950 text-[9px] uppercase font-bold text-slate-400 tracking-wider border-b border-slate-800 flex items-center justify-between">
-            <span>base_codigos ({results.length})</span>
-            {loading && <span className="text-blue-400 normal-case font-normal animate-pulse">Buscando...</span>}
-          </div>
-          <div className="max-h-48 overflow-y-auto">
-            {results.length === 0 && !loading ? (
-              <div className="py-3 text-center text-[11px] text-slate-500">
-                Nenhum produto em base_codigos
-              </div>
-            ) : (
-              results.map((item, idx) => (
-                <button
-                  key={item["Código"]}
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault()
-                    handleSelect(item)
-                  }}
-                  onMouseEnter={() => setSelectedIdx(idx)}
-                  className={cn(
-                    "w-full px-3 py-2 flex items-center justify-between text-left border-b border-slate-800/60 last:border-0 transition-colors",
-                    selectedIdx === idx ? "bg-blue-600/20 text-white" : "hover:bg-slate-800/60 text-slate-300"
-                  )}
-                >
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-xs font-bold font-mono text-white truncate">{item["Código"]}</span>
-                    <span className="text-[10px] text-slate-400 truncate">{item["Descrição"]}</span>
-                  </div>
-                  {item["Grade"] && (
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono shrink-0 ml-2">
-                      {item["Grade"]}
-                    </span>
-                  )}
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+      {typeof document !== "undefined" &&
+        isOpen &&
+        dropdownRect &&
+        createPortal(
+          <div
+            ref={portalRef}
+            style={{
+              position: "fixed",
+              left: dropdownRect.left,
+              width: dropdownRect.width,
+              ...(dropdownRect.placeAbove
+                ? { bottom: window.innerHeight - dropdownRect.top }
+                : { top: dropdownRect.top }),
+              zIndex: 9999,
+            }}
+            className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden py-1"
+          >
+            <div className="px-2.5 py-1 bg-slate-950 text-[9px] uppercase font-bold text-slate-400 tracking-wider border-b border-slate-800 flex items-center justify-between">
+              <span>base_codigos ({results.length})</span>
+              {loading && <span className="text-blue-400 normal-case font-normal animate-pulse">Buscando...</span>}
+            </div>
+            <div className="max-h-48 overflow-y-auto custom-scrollbar">
+              {results.length === 0 && !loading ? (
+                <div className="py-3 text-center text-[11px] text-slate-500">
+                  Nenhum produto em base_codigos
+                </div>
+              ) : (
+                results.map((item, idx) => (
+                  <button
+                    key={item["Código"]}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      handleSelect(item)
+                    }}
+                    onMouseEnter={() => setSelectedIdx(idx)}
+                    className={cn(
+                      "w-full px-3 py-2 flex items-center justify-between text-left border-b border-slate-800/60 last:border-0 transition-colors",
+                      selectedIdx === idx ? "bg-blue-600/20 text-white" : "hover:bg-slate-800/60 text-slate-300"
+                    )}
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-xs font-bold font-mono text-white truncate">{item["Código"]}</span>
+                      <span className="text-[10px] text-slate-400 truncate">{item["Descrição"]}</span>
+                    </div>
+                    {item["Grade"] && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 font-mono shrink-0 ml-2">
+                        {item["Grade"]}
+                      </span>
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   )
 })

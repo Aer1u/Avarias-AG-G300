@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   Box,
   AlertCircle,
+  Printer,
 } from "lucide-react"
 import { useSystemStore } from "./useSystemStore"
 import type { BusinessSystem, StorageParticipantConfig, StorageRole, StockControlMode } from "./types"
@@ -31,6 +32,7 @@ import {
 import { MapeamentoDriveInGrid } from "../mapeamentos/MapeamentoDriveInGrid"
 import { MapeamentoItemModal } from "../mapeamentos/MapeamentoItemModal"
 import CompartmentRelationView from "../MapLayers/CompartmentRelationView"
+import WorkspacePrintModal from "../MapLayers/WorkspacePrintModal"
 import SystemPositionMoveModal, { type MoveTargetPayload } from "./SystemPositionMoveModal"
 import type { MapeamentoItem, MapeamentoConfig } from "@/lib/mapeamentosStorage"
 import { getLocalItems, saveLocalItems } from "@/lib/mapeamentosStorage"
@@ -115,6 +117,7 @@ export default function SystemMappingModal({
   const [itemCoords, setItemCoords] = useState<{ lvl: number; prof: number }>({ lvl: 1, prof: 1 })
   const [batchCoords, setBatchCoords] = useState<{ lvl: number; prof: number }[] | null>(null)
   const [balanceError, setBalanceError] = useState<string>("")
+  const [isPrintOpen, setIsPrintOpen] = useState(false)
 
   // Sincroniza registros -> saldo da Origem (Chão) ao abrir (ou hidrata direto para Sistema Aberto)
   useEffect(() => {
@@ -673,12 +676,27 @@ export default function SystemMappingModal({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsPrintOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25 transition-colors cursor-pointer"
+              title={
+                inspectingParticipant
+                  ? "Imprimir esta posição com Vista Lateral 3D"
+                  : `Imprimir posições mapeadas do sistema ${system.code}`
+              }
+            >
+              <Printer size={13} />
+              <span className="hidden sm:inline">Imprimir</span>
+            </button>
+            <button
+              onClick={onClose}
+              className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* ── Visualização do Canal (DriveInGrid ou Relação do Compartimento) ── */}
@@ -1185,6 +1203,26 @@ export default function SystemMappingModal({
           onSuccess={() => setItemsVersion(v => v + 1)}
         />
       )}
+
+      {/* Impressão do Sistema / Posição Inspecionada */}
+      <WorkspacePrintModal
+        isOpen={isPrintOpen}
+        onClose={() => setIsPrintOpen(false)}
+        objects={allObjects}
+        systems={[system]}
+        workspaceId={workspaceId}
+        levelsConfig={mapLevelsConfig}
+        depthConfig={mapDepthConfig}
+        initialObjectIds={
+          inspectingParticipant ? [inspectingParticipant.storageObjectId] : undefined
+        }
+        initialChannelId={
+          inspectingParticipant && !isInspectingCompartment
+            ? currentDriveChannel?.id || currentDriveChannel?.code || null
+            : null
+        }
+        initialSystemId={system.id}
+      />
     </div>
   )
 }

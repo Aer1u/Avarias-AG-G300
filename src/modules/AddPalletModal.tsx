@@ -154,10 +154,12 @@ function AddPalletModalContent({
   useEffect(() => {
     if (!activeSearch) return;
     const rafId = window.requestAnimationFrame(updateDropdownPosition);
+    const timerId = window.setTimeout(updateDropdownPosition, 160);
     window.addEventListener('scroll', updateDropdownPosition, true);
     window.addEventListener('resize', updateDropdownPosition);
     return () => {
       window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
       window.removeEventListener('scroll', updateDropdownPosition, true);
       window.removeEventListener('resize', updateDropdownPosition);
     };
@@ -308,19 +310,21 @@ function AddPalletModalContent({
   const hasAtLeastOneValid = items.some(i => i.sku.trim() !== '' && typeof i.qty === 'number' && i.qty > 0);
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 overflow-hidden">
-        <motion.div
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-          onClick={onClose}
-        />
-        <motion.div
-          initial={{ opacity: 0, scale: 0.97, y: 16 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.97, y: 16 }}
-          className="bg-white dark:bg-[#0d131f] w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col relative z-10 border border-slate-200 dark:border-slate-800/80 max-h-[92vh] overflow-y-auto"
-        >
+    <>
+      <AnimatePresence>
+        <div key="modules-add-pallet-overlay" className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            onClick={onClose}
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 16 }}
+            onAnimationComplete={updateDropdownPosition}
+            className="bg-white dark:bg-[#0d131f] w-full max-w-4xl rounded-2xl shadow-2xl flex flex-col relative z-10 border border-slate-200 dark:border-slate-800/80 max-h-[92vh] overflow-y-auto"
+          >
           <div className="flex items-center justify-between px-3 py-3 sm:px-5 sm:py-4 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-800/20 rounded-t-2xl">
             <div className="flex items-center gap-2 sm:gap-3">
               <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg bg-blue-100 dark:bg-blue-500/20 text-blue-600 flex items-center justify-center shrink-0">
@@ -480,6 +484,7 @@ function AddPalletModalContent({
           </div>
         </motion.div>
       </div>
+      </AnimatePresence>
 
       {typeof document !== 'undefined' &&
         activeSearch &&
@@ -572,6 +577,6 @@ function AddPalletModalContent({
             document.body
           );
         })()}
-    </AnimatePresence>
+    </>
   )
 }

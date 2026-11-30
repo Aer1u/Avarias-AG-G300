@@ -9,7 +9,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { MapPin, X, AlertCircle, Package } from "lucide-react"
+import { MapPin, X, AlertCircle, Package, Printer } from "lucide-react"
 import type { MapObject } from "../MapLibrary/types"
 import type { DimensionConfig } from "../MapLibrary/dimensionsTypes"
 import {
@@ -22,6 +22,7 @@ import { MapeamentoDriveInGrid } from "@/components/mapeamentos/MapeamentoDriveI
 import { MapeamentoItemModal } from "@/components/mapeamentos/MapeamentoItemModal"
 import CompartmentRelationView from "./CompartmentRelationView"
 import DriveIn3DPreviewFrame from "./DriveIn3DPreviewFrame"
+import WorkspacePrintModal from "./WorkspacePrintModal"
 import SystemPositionMoveModal, { type MoveTargetPayload } from "../Systems/SystemPositionMoveModal"
 import { useSystemStore } from "../Systems/useSystemStore"
 import {
@@ -102,6 +103,7 @@ export default function ViewerDriveInModal({
   })
   const [batchCoords, setBatchCoords] = useState<{ lvl: number; prof: number }[] | null>(null)
   const [moveTarget, setMoveTarget] = useState<MoveTargetPayload | null>(null)
+  const [isPrintOpen, setIsPrintOpen] = useState(false)
   const [channelOverride, setChannelOverride] = useState<{
     objectId: string
     initialKey: string
@@ -239,6 +241,7 @@ export default function ViewerDriveInModal({
     setEditingSlotItems(null)
     setBatchCoords(null)
     setMoveTarget(null)
+    setIsPrintOpen(false)
     setChannelOverride(null)
     onClose()
   }, [onClose])
@@ -760,6 +763,16 @@ export default function ViewerDriveInModal({
 
               {/* Direita: Ações */}
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsPrintOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25 transition-colors cursor-pointer"
+                  title="Imprimir ficha desta posição com Vista Lateral 3D (estilo G300)"
+                >
+                  <Printer size={13} />
+                  <span className="hidden sm:inline">Imprimir</span>
+                </button>
+
                 {isAdmin ? (
                   <button
                     type="button"
@@ -1005,6 +1018,20 @@ export default function ViewerDriveInModal({
           onSuccess={() => setItemsVersion((v) => v + 1)}
         />
       )}
+
+      {/* Modal de Impressão desta Posição / Canal com Vista 3D Lateral */}
+      <WorkspacePrintModal
+        isOpen={isPrintOpen}
+        onClose={() => setIsPrintOpen(false)}
+        objects={allObjects.length > 0 ? allObjects : [object]}
+        systems={systems}
+        workspaceId={workspaceId}
+        levelsConfig={resolvedLevelsConfig}
+        depthConfig={resolvedDepthConfig}
+        initialObjectIds={[object.id]}
+        initialChannelId={!isCompartment ? currentChannel?.id || currentChannel?.code || null : null}
+        initialSystemId={linkedSystem?.id || null}
+      />
     </>
   )
 }

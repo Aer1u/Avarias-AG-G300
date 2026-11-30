@@ -23,6 +23,10 @@ import {
   Box,
   Layers,
   Database,
+  Printer,
+  CheckSquare,
+  FileSpreadsheet,
+  Loader2,
 } from "lucide-react"
 import type { SpatialViewMode } from "../Map3D/types"
 import type { MapObject } from "../MapLibrary/types"
@@ -69,6 +73,12 @@ interface MapToolbarProps {
   canRedo?: boolean
   onUndo?: () => void
   onRedo?: () => void
+  onOpenPrintModal?: (mode?: "all" | "selection") => void
+  isPrintSelectionMode?: boolean
+  onTogglePrintSelectionMode?: () => void
+  printSelectedCount?: number
+  onExportExcel?: (mode?: "all" | "selection") => void
+  isExportingExcel?: boolean
 }
 
 const VIEWER_CAMERA_MODES: Array<{
@@ -155,13 +165,21 @@ export default function MapToolbar({
   canRedo = false,
   onUndo,
   onRedo,
+  onOpenPrintModal,
+  isPrintSelectionMode = false,
+  onTogglePrintSelectionMode,
+  printSelectedCount = 0,
+  onExportExcel,
+  isExportingExcel = false,
 }: MapToolbarProps) {
   const [isCameraMenuOpen, setIsCameraMenuOpen] = useState(false)
   const [isSystemMenuOpen, setIsSystemMenuOpen] = useState(false)
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
+  const [isPrintMenuOpen, setIsPrintMenuOpen] = useState(false)
   const cameraMenuRef = useRef<HTMLDivElement>(null)
   const systemMenuRef = useRef<HTMLDivElement>(null)
   const moreMenuRef = useRef<HTMLDivElement>(null)
+  const printMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!readOnly) return
@@ -176,12 +194,16 @@ export default function MapToolbar({
       if (moreMenuRef.current && !moreMenuRef.current.contains(target)) {
         setIsMoreMenuOpen(false)
       }
+      if (printMenuRef.current && !printMenuRef.current.contains(target)) {
+        setIsPrintMenuOpen(false)
+      }
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsCameraMenuOpen(false)
         setIsSystemMenuOpen(false)
         setIsMoreMenuOpen(false)
+        setIsPrintMenuOpen(false)
       }
     }
     document.addEventListener("mousedown", onMouseDown)
@@ -489,6 +511,122 @@ export default function MapToolbar({
             </button>
           </div>
 
+          {onOpenPrintModal && (
+            <div ref={printMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPrintMenuOpen((prev) => !prev)
+                  setIsCameraMenuOpen(false)
+                  setIsSystemMenuOpen(false)
+                  setIsMoreMenuOpen(false)
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                  isPrintSelectionMode
+                    ? "bg-blue-600 border-blue-500 text-white shadow-md"
+                    : isPrintMenuOpen
+                    ? "bg-slate-800 border-amber-500/70 text-amber-300 shadow-lg"
+                    : "bg-slate-950/90 hover:bg-slate-800 border-slate-700/80 text-slate-200"
+                }`}
+                title="Imprimir mapeamento do Workspace (estilo G300 + Vista 3D Lateral)"
+              >
+                <Printer size={13} className={isPrintSelectionMode ? "text-white" : "text-amber-400"} />
+                <span className="hidden md:inline">
+                  {isPrintSelectionMode
+                    ? `Selecionando (${printSelectedCount})`
+                    : "Imprimir"}
+                </span>
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform ${isPrintMenuOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {isPrintMenuOpen && (
+                <div className="absolute right-0 top-full mt-1.5 w-64 bg-slate-900 border border-slate-700/90 rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
+                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Impressão do Mapeamento
+                  </div>
+                  <div className="space-y-1 mt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPrintMenuOpen(false)
+                        onOpenPrintModal("all")
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-slate-800/80 text-slate-200 transition-colors cursor-pointer"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                        <Printer size={14} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold leading-tight">Imprimir Tudo</div>
+                        <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                          Manifesto 3D Lateral e Relação SKU
+                        </div>
+                      </div>
+                    </button>
+
+                    {onTogglePrintSelectionMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPrintMenuOpen(false)
+                          onTogglePrintSelectionMode()
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                          isPrintSelectionMode
+                            ? "bg-blue-600/20 border border-blue-500/50 text-blue-200"
+                            : "hover:bg-slate-800/80 border border-transparent text-slate-200"
+                        }`}
+                      >
+                        <div
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                            isPrintSelectionMode
+                              ? "bg-blue-600 text-white"
+                              : "bg-blue-500/15 border border-blue-500/30 text-blue-400"
+                          }`}
+                        >
+                          <CheckSquare size={14} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold leading-tight">
+                            {isPrintSelectionMode ? "Sair da Seleção" : "Escolher Posições"}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                            Seleção manual no mapa para PDF/Excel
+                          </div>
+                        </div>
+                      </button>
+                    )}
+
+                    {onExportExcel && (
+                      <button
+                        type="button"
+                        disabled={isExportingExcel}
+                        onClick={() => {
+                          setIsPrintMenuOpen(false)
+                          onExportExcel("all")
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-slate-800/80 disabled:opacity-50 text-slate-200 transition-colors cursor-pointer"
+                      >
+                        <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                          {isExportingExcel ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold leading-tight">Exportar Excel (.xlsx)</div>
+                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                            Planilha detalhada + Resumo por SKU
+                          </div>
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {onOpenSystemDataPanel && (
             <button
               type="button"
@@ -509,6 +647,7 @@ export default function MapToolbar({
                 setIsMoreMenuOpen((prev) => !prev)
                 setIsCameraMenuOpen(false)
                 setIsSystemMenuOpen(false)
+                setIsPrintMenuOpen(false)
               }}
               aria-label="Mais opções do visualizador"
               title="Mais opções (Navegar, Inspecionar, Enquadrar)"
@@ -1015,6 +1154,31 @@ export default function MapToolbar({
         >
           Limpar
         </button>
+
+        {onExportExcel && (
+          <button
+            type="button"
+            disabled={isExportingExcel}
+            onClick={() => onExportExcel("all")}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+            title="Exportar mapeamento completo para Excel (.xlsx)"
+          >
+            {isExportingExcel ? <Loader2 size={12} className="animate-spin" /> : <FileSpreadsheet size={12} />}
+            <span className="hidden xl:inline">Excel</span>
+          </button>
+        )}
+
+        {onOpenPrintModal && (
+          <button
+            type="button"
+            onClick={() => onOpenPrintModal("all")}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition-colors cursor-pointer shrink-0"
+            title="Imprimir mapeamento completo (Manifesto + Vista 3D Lateral)"
+          >
+            <Printer size={12} />
+            <span className="hidden xl:inline">Imprimir</span>
+          </button>
+        )}
 
         {onExitEditMode && (
           <button

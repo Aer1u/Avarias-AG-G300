@@ -35,6 +35,9 @@ import UniversalSearchSpotlight from "../MapToolbar/UniversalSearchSpotlight"
 import AreaHierarchyPanel from "../MapLayers/AreaHierarchyPanel"
 import ViewerNavigationSidebar from "../MapLayers/ViewerNavigationSidebar"
 import ViewerDriveInModal from "../MapLayers/ViewerDriveInModal"
+import WorkspacePrintModal from "../MapLayers/WorkspacePrintModal"
+import { Printer, CheckSquare, X, FileSpreadsheet, Loader2 } from "lucide-react"
+import { exportWorkspaceToExcel } from "@/lib/workspaceExcelExport"
 import MassGeneratorModal from "./MassGeneratorModal"
 import HierarchyConfigModal from "./HierarchyConfigModal"
 import ModuleBuilderModal from "./ModuleBuilderModal"
@@ -607,6 +610,15 @@ export default function UniversalMapEditor({
   const [isSystemManagerOpen, setIsSystemManagerOpen] = useState(false)
   const [isSystemDataPanelOpen, setIsSystemDataPanelOpen] = useState(false)
   const [isIAMOpen, setIsIAMOpen] = useState(false)
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false)
+  const [printModalPreset, setPrintModalPreset] = useState<{
+    initialObjectIds?: string[]
+    initialChannelId?: string | null
+    initialSystemId?: string | null
+  }>({})
+  const [isPrintSelectionMode, setIsPrintSelectionMode] = useState(false)
+  const [printSelectedIds, setPrintSelectedIds] = useState<string[]>([])
+  const [isExportingExcel, setIsExportingExcel] = useState(false)
   const [driveInModalState, setDriveInModalState] = useState<{
     isOpen: boolean
     object: MapObject | null
@@ -636,6 +648,38 @@ export default function UniversalMapEditor({
         ? activeSystemFilterId
         : null,
     [activeSystemFilterId, systems]
+  )
+
+  const handleExportExcel = useCallback(
+    async (mode: "all" | "selection" = "all") => {
+      if (isExportingExcel) return
+      setIsExportingExcel(true)
+      try {
+        await exportWorkspaceToExcel({
+          objects,
+          systems,
+          workspaceId,
+          workspaceName,
+          levelsConfig,
+          depthConfig,
+          initialObjectIds: mode === "selection" ? printSelectedIds : undefined,
+          initialSystemId: effectiveSystemFilterId,
+        })
+      } finally {
+        setIsExportingExcel(false)
+      }
+    },
+    [
+      isExportingExcel,
+      objects,
+      systems,
+      workspaceId,
+      workspaceName,
+      levelsConfig,
+      depthConfig,
+      printSelectedIds,
+      effectiveSystemFilterId,
+    ]
   )
 
   const selectedObject = objects.find((o) => o.id === selectedId) || null
@@ -889,10 +933,27 @@ export default function UniversalMapEditor({
   }, [selectedId])
 
   // ── Seleção Geral e de Canal Individual ──────────────────────
-  const handleSelect = useCallback((id: string | null, channelId?: string | null) => {
-    setSelectedId(id)
-    setSelectedChannelId(channelId ?? null)
-  }, [])
+  const handleSelect = useCallback(
+    (id: string | null, channelId?: string | null) => {
+      if (isPrintSelectionMode && id) {
+        const clickedObj = objects.find((o) => o.id === id)
+        if (
+          clickedObj &&
+          (clickedObj.type === "drive_in" ||
+            clickedObj.type === "drive_through" ||
+            clickedObj.type === "pallet_rack" ||
+            clickedObj.type === "compartment")
+        ) {
+          setPrintSelectedIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+          )
+        }
+      }
+      setSelectedId(id)
+      setSelectedChannelId(channelId ?? null)
+    },
+    [isPrintSelectionMode, objects]
+  )
 
   // ── Busca Universal: Localizar e Navegar ─────────────────────
   const handleSelectAndLocate = useCallback(
@@ -1396,6 +1457,30 @@ export default function UniversalMapEditor({
         canRedo={canRedo}
         onUndo={undo}
         onRedo={redo}
+        isPrintSelectionMode={isPrintSelectionMode}
+        printSelectedCount={printSelectedIds.length}
+        onTogglePrintSelectionMode={() => {
+          setIsPrintSelectionMode((prev) => {
+            const next = !prev
+            if (!next) setPrintSelectedIds([])
+            return next
+          })
+        }}
+        onOpenPrintModal={(mode) => {
+          if (mode === "selection") {
+            setPrintModalPreset({
+              initialObjectIds: printSelectedIds,
+              initialSystemId: effectiveSystemFilterId,
+            })
+          } else {
+            setPrintModalPreset({
+              initialSystemId: effectiveSystemFilterId,
+            })
+          }
+          setIsPrintModalOpen(true)
+        }}
+        onExportExcel={(mode) => void handleExportExcel(mode || "all")}
+        isExportingExcel={isExportingExcel}
       />
 
       {/* Barra de contexto do Workspace (apenas no Modo Edição — no Modo Visualizador fica tudo limpo na barra principal) */}
@@ -1619,7 +1704,7 @@ export default function UniversalMapEditor({
           )}
 
           {/* Pill Flutuante de Acesso Rápido na Parte Superior (Modo Visualizador) */}
-          {readOnly && selectedObject && (selectedObject.type === "drive_in" || selectedObject.category === "storage") && (() => {
+          {!isPrintSelectionMode && readOnly && selectedObject && (selectedObject.type === "drive_in" || selectedObject.category === "storage") && (() => {
             if (selectedObject.type === "compartment") {
               const compLabel = String(selectedObject.props?.label || selectedObject.label || selectedObject.id)
               return (
@@ -1701,6 +1786,89 @@ export default function UniversalMapEditor({
               </div>
             )
           })()}
+
+          {/* Barra Flutuante de Seleção Manual para Impressão (Estilo G300) */}
+          {isPrintSelectionMode && (
+            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[calc(100%-2rem)] bg-slate-900/95 border border-blue-500/70 shadow-2xl rounded-2xl px-4 py-2.5 flex items-center gap-3 backdrop-blur-md">
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+                  <CheckSquare size={15} />
+                </div>
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-blue-300 leading-tight">
+                    Seleção Ativa
+                  </div>
+                  <div className="text-xs font-semibold text-white tabular-nums">
+                    {printSelectedIds.length} Posição{printSelectedIds.length !== 1 ? "ões" : ""} Escolhida{printSelectedIds.length !== 1 ? "s" : ""}
+                  </div>
+                </div>
+              </div>
+
+              {printSelectedIds.length > 0 && (
+                <div className="hidden md:flex items-center gap-1.5 max-w-[340px] overflow-x-auto custom-scrollbar py-0.5">
+                  {printSelectedIds.map((pid) => {
+                    const obj = objects.find((o) => o.id === pid)
+                    const label = String(obj?.props?.label || obj?.label || pid)
+                    return (
+                      <span
+                        key={pid}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-200 shrink-0"
+                      >
+                        <span className="truncate max-w-[90px]">{label}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrintSelectedIds((prev) => prev.filter((item) => item !== pid))
+                          }
+                          className="text-slate-400 hover:text-white cursor-pointer"
+                          title="Remover da seleção"
+                        >
+                          <X size={10} />
+                        </button>
+                      </span>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPrintSelectionMode(false)
+                    setPrintSelectedIds([])
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Sair
+                </button>
+                <button
+                  type="button"
+                  disabled={printSelectedIds.length === 0 || isExportingExcel}
+                  onClick={() => void handleExportExcel("selection")}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold shadow-md transition-colors cursor-pointer"
+                >
+                  {isExportingExcel ? <Loader2 size={13} className="animate-spin" /> : <FileSpreadsheet size={13} />}
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={printSelectedIds.length === 0}
+                  onClick={() => {
+                    setPrintModalPreset({
+                      initialObjectIds: printSelectedIds,
+                      initialSystemId: effectiveSystemFilterId,
+                    })
+                    setIsPrintModalOpen(true)
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-bold shadow-md transition-colors cursor-pointer"
+                >
+                  <Printer size={13} />
+                  <span>Imprimir Seleção</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Splitter arrastável da Direita (Apenas no Modo Editor) */}
@@ -1888,6 +2056,21 @@ export default function UniversalMapEditor({
         onClose={() => setIsIAMOpen(false)}
         currentMapId={workspaceId || "MAP-LAB-01"}
         currentWorkspaceId={workspaceId || "ws_g300"}
+      />
+
+      {/* Central de Impressão do Workspace (Estilo G300 + Vista Lateral 3D) */}
+      <WorkspacePrintModal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        objects={objects}
+        systems={systems}
+        workspaceId={workspaceId}
+        workspaceName={workspaceName}
+        levelsConfig={levelsConfig}
+        depthConfig={depthConfig}
+        initialObjectIds={printModalPreset.initialObjectIds}
+        initialChannelId={printModalPreset.initialChannelId}
+        initialSystemId={printModalPreset.initialSystemId}
       />
     </div>
   )
