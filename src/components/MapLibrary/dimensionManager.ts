@@ -118,12 +118,12 @@ export const DEFAULT_G300_DEPTH_CONFIG: DimensionConfig = {
   name: "Profundidades do Drive G300",
   displayName: "Profundidade",
   sequenceType: "numeric",
-  orientation: "front_to_back", // Profundidade 1 na entrada, 2, 3, 4 no fundo
+  orientation: "back_to_front", // 3, 2, 1 descending order
   defaultCount: 4,
   prefix: "",
   suffix: "",
   paddingDigits: 1,
-  items: generateDimensionItems(4, "numeric", "front_to_back"),
+  items: generateDimensionItems(4, "numeric", "back_to_front"),
   scope: { warehouseId: "G300", structureType: "drive_in" },
 }
 
@@ -134,9 +134,9 @@ export const ALTERNATIVE_ALPHA_DEPTH_CONFIG: DimensionConfig = {
   name: "Profundidades Alfabéticas",
   displayName: "Profundidade",
   sequenceType: "alphabetic",
-  orientation: "front_to_back",
+  orientation: "back_to_front", // C, B, A descending order
   defaultCount: 5,
-  items: generateDimensionItems(5, "alphabetic", "front_to_back"),
+  items: generateDimensionItems(5, "alphabetic", "back_to_front"),
   scope: { warehouseId: "GALPAO_B", structureType: "drive_in" },
 }
 

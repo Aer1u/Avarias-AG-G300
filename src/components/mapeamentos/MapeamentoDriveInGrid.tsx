@@ -141,7 +141,7 @@ export function MapeamentoDriveInGrid({
   // Calculate max depth from capacity and levelCount
   const maxDepth = levelCount > 0 ? Math.ceil(capacity / levelCount) : capacity || 4
   const depths = useMemo(
-    () => Array.from({ length: Math.max(maxDepth, 1) }, (_, i) => i + 1),
+    () => Array.from({ length: Math.max(maxDepth, 1) }, (_, i) => maxDepth - i),
     [maxDepth]
   )
 

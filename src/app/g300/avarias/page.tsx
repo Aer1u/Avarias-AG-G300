@@ -5550,7 +5550,7 @@ function DashboardPage() {
                               depths: Math.ceil(positionDetail.capacidade / (positionDetail.level_count || 4)),
                               capacity: positionDetail.capacidade,
                               levelLabels: Array.from({ length: positionDetail.level_count }, (_, i) => String(i)),
-                              depthLabels: Array.from({ length: Math.ceil(positionDetail.capacidade / (positionDetail.level_count || 4)) }, (_, i) => String(i + 1)),
+                              depthLabels: Array.from({ length: Math.ceil(positionDetail.capacidade / (positionDetail.level_count || 4)) }, (_, i) => String(Math.ceil(positionDetail.capacidade / (positionDetail.level_count || 4)) - i)),
                               system: undefined,
                               isBlocked: false,
                               items: mappedItems,

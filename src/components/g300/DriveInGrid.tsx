@@ -494,7 +494,7 @@ export function DriveInGrid({
     
     const calculatedMaxDepth = levelCount > 0 ? Math.ceil(capacity / levelCount) : 0
     const mDepth = Math.max(calculatedMaxDepth, ...dataDepths, 1)
-    const dps = Array.from({ length: mDepth }, (_, i) => i + 1)
+    const dps = Array.from({ length: mDepth }, (_, i) => mDepth - i)
 
     // Distribution Logic
     const g: Record<number, Record<number, LocalProduct[]>> = {}
