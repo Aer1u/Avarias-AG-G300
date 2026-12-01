@@ -126,6 +126,8 @@ const PRINTABLE_STORAGE_TYPES = new Set([
   "compartment",
 ])
 
+const G300_PRINT_FONT = "'Inter', Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+
 function fmtNum(val: number): string {
   return Math.round(val).toLocaleString("pt-BR")
 }
@@ -227,9 +229,9 @@ function DriveInSideSvgFallback({
               y={yTop + cellH / 2 + 3}
               textAnchor="end"
               fontSize="8"
-              fontWeight="700"
+              fontWeight="500"
               fill="#475569"
-              fontFamily="monospace"
+              fontFamily={G300_PRINT_FONT}
             >
               N{lvl}
             </text>
@@ -256,9 +258,9 @@ function DriveInSideSvgFallback({
                         y={padT + innerH + 12}
                         textAnchor="middle"
                         fontSize="7.5"
-                        fontWeight="700"
+                        fontWeight="500"
                         fill="#475569"
-                        fontFamily="monospace"
+                        fontFamily={G300_PRINT_FONT}
                       >
                         P{dep}
                       </text>
@@ -813,44 +815,47 @@ function WorkspacePrintModalInner({
 
   // Conteúdo exato da folha de impressão (usado na prévia A4 e no Portal de Impressão)
   const printableSheetContent = (
-    <div className="font-sans text-black bg-white">
+    <div
+      className="text-black bg-white antialiased"
+      style={{ fontFamily: G300_PRINT_FONT }}
+    >
       {/* ── CABEÇALHO DO DOCUMENTO ─────────────────────────────── */}
-      <div className="flex justify-between items-start border-b-[2px] border-black pb-2 mb-4 gap-4">
+      <div className="flex justify-between items-start border-b border-slate-900 pb-2.5 mb-4 gap-4">
         <div className="min-w-0">
-          <h1 className="text-[16px] font-bold uppercase tracking-tight leading-tight">
+          <h1 className="text-[17px] font-light uppercase tracking-tight leading-tight text-slate-950">
             {layoutMode === "produtos"
               ? `Relação de Produtos por Estoque — ${(workspaceName || "Workspace").toUpperCase()}`
               : `Manifesto de Conferência de Drive — ${(workspaceName || "Workspace").toUpperCase()}`}
           </h1>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] font-bold text-slate-800 uppercase">
-            <span>Total Mapeado: {fmtNum(summaryStats.totalUnits)} UN</span>
-            <span>•</span>
-            <span>{fmtNum(summaryStats.totalPallets)} Palete(s)</span>
-            <span>•</span>
-            <span>{printableEntries.length} Posição(ões)</span>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-normal text-slate-700 uppercase tracking-wide">
+            <span>Total Mapeado: <strong className="font-medium text-slate-900">{fmtNum(summaryStats.totalUnits)} UN</strong></span>
+            <span className="text-slate-300">•</span>
+            <span><strong className="font-medium text-slate-900">{fmtNum(summaryStats.totalPallets)}</strong> Palete(s)</span>
+            <span className="text-slate-300">•</span>
+            <span><strong className="font-medium text-slate-900">{printableEntries.length}</strong> Posição(ões)</span>
             {activeSystemObj && (
               <>
-                <span>•</span>
+                <span className="text-slate-300">•</span>
                 <span>
-                  Sistema: {activeSystemObj.name} ({activeSystemObj.code})
+                  Sistema: <strong className="font-medium text-slate-900">{activeSystemObj.name} ({activeSystemObj.code})</strong>
                 </span>
               </>
             )}
             {systemFilter === "FREE" && (
               <>
-                <span>•</span>
+                <span className="text-slate-300">•</span>
                 <span>Somente Canais Livres</span>
               </>
             )}
           </div>
 
           {summaryStats.hasControlledOrigin && (
-            <div className="mt-0.5 text-[9.5px] font-bold text-slate-700 uppercase">
+            <div className="mt-0.5 text-[9.5px] font-normal text-slate-600 uppercase tracking-wide">
               {summaryStats.uniqueSkus.length === 1 ? (
                 <span>
-                  Produto: {summaryStats.uniqueSkus[0]} • Saldo Origem (Chão):{" "}
-                  {fmtNum(summaryStats.originBySku.get(summaryStats.uniqueSkus[0]) || 0)} UN
+                  Produto: <strong className="font-medium text-slate-900">{summaryStats.uniqueSkus[0]}</strong> • Saldo Origem (Chão):{" "}
+                  <strong className="font-medium text-slate-900">{fmtNum(summaryStats.originBySku.get(summaryStats.uniqueSkus[0]) || 0)} UN</strong>
                 </span>
               ) : summaryStats.uniqueSkus.length > 1 && summaryStats.uniqueSkus.length <= 5 ? (
                 <span>
@@ -860,17 +865,17 @@ function WorkspacePrintModalInner({
                     .join(" | ")}
                 </span>
               ) : (
-                <span>Saldo Total na Origem (Chão): {fmtNum(summaryStats.totalOrigin)} UN</span>
+                <span>Saldo Total na Origem (Chão): <strong className="font-medium text-slate-900">{fmtNum(summaryStats.totalOrigin)} UN</strong></span>
               )}
             </div>
           )}
         </div>
 
         <div className="text-right shrink-0">
-          <p className="text-[8.5px] font-semibold text-slate-600 uppercase tabular-nums">
+          <p className="text-[8.5px] font-light text-slate-500 uppercase tabular-nums tracking-wide">
             {new Date().toLocaleString("pt-BR")}
           </p>
-          <p className="text-[8.5px] font-bold text-sky-700 uppercase mt-0.5">
+          <p className="text-[8.5px] font-medium text-sky-700 uppercase mt-0.5 tracking-wide">
             {layoutMode === "produtos"
               ? `${skuSummaryRows.length} SKUs Encontrados`
               : `${printableEntries.length} Estrutura(s) Selecionada(s)`}
@@ -880,89 +885,89 @@ function WorkspacePrintModalInner({
 
       {/* ── CORPO DO RELATÓRIO ─────────────────────────────────── */}
       {printableEntries.length === 0 ? (
-        <div className="border border-dashed border-slate-400 p-8 text-center text-xs text-slate-600">
+        <div className="border border-dashed border-slate-300 p-8 text-center text-xs font-light text-slate-500">
           Nenhuma posição encontrada para os filtros selecionados.
         </div>
       ) : layoutMode === "produtos" ? (
-        /* LAYOUT 2: RELAÇÃO CONSOLIDADA POR SKU (ESTILO G300) */
+        /* LAYOUT 2: RELAÇÃO CONSOLIDADA POR SKU (ESTILO G300 FINO) */
         <div>
-          <table className="w-full border-collapse border border-black text-[10px]">
+          <table className="w-full border-collapse border border-slate-800 text-[10px]">
             <thead>
-              <tr className="bg-[#E5E7EB]">
-                <th className="border border-black p-1.5 text-left font-bold uppercase w-28">
+              <tr className="bg-slate-100/80">
+                <th className="border border-slate-800 px-2 py-1.5 text-left font-medium text-[9px] uppercase tracking-wider text-slate-700 w-28">
                   SKU
                 </th>
-                <th className="border border-black p-1.5 text-left font-bold uppercase">
+                <th className="border border-slate-800 px-2 py-1.5 text-left font-medium text-[9px] uppercase tracking-wider text-slate-700">
                   Descrição
                 </th>
-                <th className="border border-black p-1.5 text-right font-bold uppercase w-20">
+                <th className="border border-slate-800 px-2 py-1.5 text-right font-medium text-[9px] uppercase tracking-wider text-slate-700 w-20">
                   Peças (UN)
                 </th>
-                <th className="border border-black p-1.5 text-center font-bold uppercase w-16">
+                <th className="border border-slate-800 px-2 py-1.5 text-center font-medium text-[9px] uppercase tracking-wider text-slate-700 w-16">
                   Paletes
                 </th>
-                <th className="border border-black p-1.5 text-center font-bold uppercase w-16">
+                <th className="border border-slate-800 px-2 py-1.5 text-center font-medium text-[9px] uppercase tracking-wider text-slate-700 w-16">
                   Posições
                 </th>
                 {summaryStats.hasControlledOrigin && (
-                  <th className="border border-black p-1.5 text-right font-bold uppercase w-24">
+                  <th className="border border-slate-800 px-2 py-1.5 text-right font-medium text-[9px] uppercase tracking-wider text-slate-700 w-24">
                     Saldo Chão
                   </th>
                 )}
-                <th className="border border-black p-1.5 text-left font-bold uppercase w-56">
+                <th className="border border-slate-800 px-2 py-1.5 text-left font-medium text-[9px] uppercase tracking-wider text-slate-700 w-56">
                   Locais / Endereços
                 </th>
               </tr>
             </thead>
             <tbody>
               {skuSummaryRows.map((row) => (
-                <tr key={row.sku} className="border border-black">
-                  <td className="border border-black p-1.5 font-mono font-bold">
+                <tr key={row.sku} className="border border-slate-300">
+                  <td className="border border-slate-800 px-2 py-1.5 font-medium text-slate-900 tabular-nums">
                     {row.sku}
                   </td>
-                  <td className="border border-black p-1.5 text-[9px]">
+                  <td className="border border-slate-800 px-2 py-1.5 text-[9px] font-light text-slate-700">
                     {row.descricao}
                   </td>
-                  <td className="border border-black p-1.5 text-right font-bold tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1.5 text-right font-medium text-slate-900 tabular-nums">
                     {fmtNum(row.totalUnits)}
                   </td>
-                  <td className="border border-black p-1.5 text-center tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1.5 text-center font-normal text-slate-800 tabular-nums">
                     {row.palletCount}
                   </td>
-                  <td className="border border-black p-1.5 text-center tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1.5 text-center font-normal text-slate-800 tabular-nums">
                     {row.positionsCount}
                   </td>
                   {summaryStats.hasControlledOrigin && (
-                    <td className="border border-black p-1.5 text-right font-semibold tabular-nums">
+                    <td className="border border-slate-800 px-2 py-1.5 text-right font-normal text-slate-800 tabular-nums">
                       {row.originBalance !== null ? fmtNum(row.originBalance) : "-"}
                     </td>
                   )}
-                  <td className="border border-black p-1.5 text-[8.5px] text-slate-700">
+                  <td className="border border-slate-800 px-2 py-1.5 text-[8.5px] font-light text-slate-600">
                     {row.locations.slice(0, 6).join(", ")}
                     {row.locations.length > 6 ? ` (+${row.locations.length - 6})` : ""}
                   </td>
                 </tr>
               ))}
               {skuSummaryRows.length > 0 && (
-                <tr className="bg-slate-100 font-bold">
-                  <td colSpan={2} className="border border-black p-1.5 uppercase text-right">
+                <tr className="bg-slate-50 font-medium text-slate-900">
+                  <td colSpan={2} className="border border-slate-800 px-2 py-1.5 uppercase text-right text-[9px] tracking-wider">
                     Total Geral
                   </td>
-                  <td className="border border-black p-1.5 text-right tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1.5 text-right tabular-nums">
                     {fmtNum(summaryStats.totalUnits)}
                   </td>
-                  <td className="border border-black p-1.5 text-center tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1.5 text-center tabular-nums">
                     {fmtNum(summaryStats.totalPallets)}
                   </td>
-                  <td className="border border-black p-1.5 text-center tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1.5 text-center tabular-nums">
                     {printableEntries.length}
                   </td>
                   {summaryStats.hasControlledOrigin && (
-                    <td className="border border-black p-1.5 text-right tabular-nums">
+                    <td className="border border-slate-800 px-2 py-1.5 text-right tabular-nums">
                       {fmtNum(summaryStats.totalOrigin)}
                     </td>
                   )}
-                  <td className="border border-black p-1.5" />
+                  <td className="border border-slate-800 px-2 py-1.5" />
                 </tr>
               )}
             </tbody>
@@ -988,47 +993,47 @@ function WorkspacePrintModalInner({
               return (
                 <div
                   key={entry.entryKey}
-                  className="ws-avoid-break border border-black bg-white flex flex-col"
+                  className="ws-avoid-break border border-slate-800 bg-white flex flex-col"
                 >
-                  <div className="bg-[#E5E7EB] px-3 py-1.5 flex justify-between items-center border-b border-black gap-2">
+                  <div className="bg-[#F1F5F9] px-3 py-1.5 flex justify-between items-center border-b border-slate-800 gap-2">
                     <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
-                      <span className="text-[12px] font-bold tracking-tight">
+                      <span className="text-[12px] font-medium tracking-tight text-slate-950">
                         {entry.channelTitle}
                       </span>
-                      <span className="text-[8px] font-bold uppercase px-1.5 py-0.2 bg-white border border-slate-400">
+                      <span className="text-[8px] font-normal uppercase px-1.5 py-0.2 bg-white border border-slate-300 text-slate-700">
                         Espaço Aberto
                       </span>
                       {entry.system && (
-                        <span className="text-[8px] font-bold uppercase text-slate-700">
+                        <span className="text-[8px] font-normal uppercase text-slate-600">
                           [{entry.system.code} · {entry.system.name}]
                         </span>
                       )}
                     </div>
-                    <span className="text-[10.5px] font-bold tabular-nums shrink-0">
+                    <span className="text-[10px] font-medium tabular-nums shrink-0 text-slate-900">
                       Qtd. Total: {fmtNum(entry.totalUnits)} UN
                     </span>
                   </div>
 
                   {entry.items.length === 0 ? (
-                    <div className="p-3 text-[10px] italic text-slate-500">
+                    <div className="p-3 text-[10px] font-light italic text-slate-500">
                       Espaço aberto sem saldo mapeado no momento.
                     </div>
                   ) : (
                     <table className="w-full border-collapse text-[9.5px]">
                       <thead>
-                        <tr className="bg-slate-100 border-b border-black">
-                          <th className="px-2 py-1 text-left font-bold uppercase border-r border-black w-24">
+                        <tr className="bg-slate-50 border-b border-slate-800">
+                          <th className="px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-24">
                             SKU
                           </th>
                           {showDescriptions && (
-                            <th className="px-2 py-1 text-left font-bold uppercase border-r border-black">
+                            <th className="px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800">
                               Descrição
                             </th>
                           )}
-                          <th className="px-2 py-1 text-center font-bold uppercase border-r border-black w-20">
+                          <th className="px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-20">
                             Palete
                           </th>
-                          <th className="px-2 py-1 text-right font-bold uppercase w-20">
+                          <th className="px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-20">
                             Qtd.
                           </th>
                         </tr>
@@ -1039,20 +1044,20 @@ function WorkspacePrintModalInner({
                           return (
                             <tr
                               key={it.id || iIdx}
-                              className={iIdx > 0 ? "border-t border-slate-300" : ""}
+                              className={iIdx > 0 ? "border-t border-slate-200" : ""}
                             >
-                              <td className="px-2 py-1 font-mono font-bold border-r border-black">
+                              <td className="px-2 py-1 font-medium text-slate-900 tabular-nums border-r border-slate-800">
                                 {normalizeSku(it.sku)}
                               </td>
                               {showDescriptions && (
-                                <td className="px-2 py-1 text-[8.5px] border-r border-black truncate max-w-[200px]">
+                                <td className="px-2 py-1 text-[8.5px] font-light text-slate-700 border-r border-slate-800 truncate max-w-[200px]">
                                   {desc || "-"}
                                 </td>
                               )}
-                              <td className="px-2 py-1 text-center font-mono text-[8.5px] border-r border-black">
+                              <td className="px-2 py-1 text-center font-light text-[8.5px] text-slate-600 tabular-nums border-r border-slate-800">
                                 {it.idPalete || "-"}
                               </td>
-                              <td className="px-2 py-1 text-right font-bold tabular-nums">
+                              <td className="px-2 py-1 text-right font-medium text-slate-900 tabular-nums">
                                 {fmtNum(Number(it.quantidade) || 0)} UN
                               </td>
                             </tr>
@@ -1072,33 +1077,33 @@ function WorkspacePrintModalInner({
             return (
               <div
                 key={entry.entryKey}
-                className="ws-avoid-break border border-black bg-white flex flex-col"
+                className="ws-avoid-break border border-slate-800 bg-white flex flex-col"
               >
                 {/* Barra de cabeçalho G300 */}
-                <div className="bg-[#E5E7EB] px-3 py-1.5 flex justify-between items-center border-b border-black gap-2">
+                <div className="bg-[#F1F5F9] px-3 py-1.5 flex justify-between items-center border-b border-slate-800 gap-2">
                   <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                    <span className="text-[12px] font-bold tracking-tight">
+                    <span className="text-[12px] font-medium tracking-tight text-slate-950">
                       {entry.channelTitle}
                     </span>
-                    <span className="text-[8.5px] font-bold uppercase text-slate-700">
+                    <span className="text-[8.5px] font-light uppercase text-slate-600">
                       Cap. {entry.occupiedSlotsCount}/{entry.capacity} ({entry.levels}N×{entry.depths}P)
                     </span>
                     {entry.system && (
-                      <span className="inline-flex items-center gap-1 text-[8.5px] font-bold uppercase px-1.5 py-0.2 bg-white border border-slate-500">
+                      <span className="inline-flex items-center gap-1 text-[8px] font-normal uppercase px-1.5 py-0.2 bg-white border border-slate-300 text-slate-700">
                         <span
-                          className="w-2 h-2 inline-block border border-black/30"
+                          className="w-2 h-2 inline-block border border-black/20"
                           style={{ backgroundColor: entry.system.color }}
                         />
                         {entry.system.code}
                       </span>
                     )}
                     {entry.isBlocked && (
-                      <span className="text-[8px] font-bold uppercase px-1.5 py-0.2 bg-red-100 text-red-800 border border-red-400">
+                      <span className="text-[8px] font-medium uppercase px-1.5 py-0.2 bg-red-50 text-red-700 border border-red-300">
                         BLOQUEADO
                       </span>
                     )}
                   </div>
-                  <span className="text-[10.5px] font-bold tabular-nums shrink-0">
+                  <span className="text-[10px] font-medium tabular-nums shrink-0 text-slate-900">
                     Qtd. Total: {fmtNum(entry.totalUnits)} UN
                   </span>
                 </div>
@@ -1112,9 +1117,9 @@ function WorkspacePrintModalInner({
                 >
                   {show3DSideView && (
                     <div className="flex flex-col border border-slate-300 bg-slate-50 p-1.5">
-                      <div className="flex items-center justify-between text-[7.5px] font-bold uppercase text-slate-600 mb-1">
+                      <div className="flex items-center justify-between text-[7.5px] font-medium uppercase tracking-wider text-slate-600 mb-1">
                         <span>Vista Lateral 3D</span>
-                        <span className="font-mono text-sky-700">Entrada → Fundo</span>
+                        <span className="font-normal text-sky-700">Entrada → Fundo</span>
                       </div>
                       {snapUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -1131,7 +1136,7 @@ function WorkspacePrintModalInner({
                           systemColor={entry.system?.color}
                         />
                       )}
-                      <div className="mt-1 flex items-center justify-between text-[7.5px] font-mono text-slate-500">
+                      <div className="mt-1 flex items-center justify-between text-[7.5px] font-light text-slate-500">
                         <span>P1 (Entrada)</span>
                         <span>P{entry.depths} (Fundo)</span>
                       </div>
@@ -1231,8 +1236,8 @@ function WorkspacePrintModalInner({
 
                       return (
                         <div key={lvl} className="flex items-stretch gap-1">
-                          <div className="w-8 border border-black flex items-center justify-center shrink-0 bg-slate-100">
-                            <span className="text-[9px] font-bold font-mono">
+                          <div className="w-8 border border-slate-800 flex items-center justify-center shrink-0 bg-slate-50">
+                            <span className="text-[9px] font-medium text-slate-800 tabular-nums">
                               N{lvlLabel}
                             </span>
                           </div>
@@ -1247,18 +1252,18 @@ function WorkspacePrintModalInner({
                               return (
                                 <div
                                   key={gIdx}
-                                  className="flex border border-black min-h-[1.25rem] items-stretch"
+                                  className="flex border border-slate-800 min-h-[1.25rem] items-stretch"
                                 >
-                                  <div className="w-16 border-r border-black px-1 flex items-center justify-center shrink-0 bg-white">
-                                    <span className="text-[9px] font-bold uppercase font-mono">
+                                  <div className="w-16 border-r border-slate-800 px-1 flex items-center justify-center shrink-0 bg-white">
+                                    <span className="text-[9px] font-normal uppercase text-slate-700 tabular-nums">
                                       P {depthText}
                                     </span>
                                   </div>
 
                                   {group.isEmpty ? (
-                                    <div className="flex-1 px-2 py-0.5 flex items-center justify-between gap-2 text-[8.5px] text-slate-500">
+                                    <div className="flex-1 px-2 py-0.5 flex items-center justify-between gap-2 text-[8.5px] font-light text-slate-500">
                                       <span className="italic">--- VAZIO ---</span>
-                                      <span className="font-mono">
+                                      <span className="tabular-nums">
                                         Cód: ____________ &nbsp; Qtd: ______
                                       </span>
                                     </div>
@@ -1269,33 +1274,33 @@ function WorkspacePrintModalInner({
                                           key={iIdx}
                                           className={cn(
                                             "flex flex-1 items-center",
-                                            iIdx > 0 && "border-t border-black"
+                                            iIdx > 0 && "border-t border-slate-800"
                                           )}
                                         >
-                                          <div className="flex-1 px-2 py-0.5 border-r border-black min-w-0">
+                                          <div className="flex-1 px-2 py-0.5 border-r border-slate-800 min-w-0">
                                             <div className="flex items-center gap-1.5 flex-wrap">
-                                              <span className="text-[9.5px] font-bold uppercase font-mono">
+                                              <span className="text-[9.5px] font-medium uppercase tracking-tight text-slate-900">
                                                 CÓD: {item.sku}
                                               </span>
                                               {isMix && iIdx === 0 && (
-                                                <span className="text-[7px] font-bold uppercase px-1 border border-black bg-amber-100">
+                                                <span className="text-[7px] font-medium uppercase px-1 border border-amber-400 bg-amber-50 text-amber-900">
                                                   MIX
                                                 </span>
                                               )}
                                               {item.isAvaria && (
-                                                <span className="text-[7px] font-bold uppercase px-1 border border-red-700 text-red-800 bg-red-50">
+                                                <span className="text-[7px] font-medium uppercase px-1 border border-red-400 text-red-700 bg-red-50">
                                                   {item.tipoAvaria || "AVARIA"}
                                                 </span>
                                               )}
                                             </div>
                                             {showDescriptions && item.descricao && (
-                                              <div className="text-[8px] text-slate-600 truncate leading-tight">
+                                              <div className="text-[8px] font-light text-slate-600 truncate leading-tight">
                                                 {item.descricao}
                                               </div>
                                             )}
                                           </div>
                                           <div className="w-20 px-2 py-0.5 flex items-center justify-end shrink-0">
-                                            <span className="text-[11px] font-bold tabular-nums">
+                                            <span className="text-[10.5px] font-medium tabular-nums text-slate-900">
                                               {fmtNum(item.quantidade)} UN
                                             </span>
                                           </div>
@@ -1312,7 +1317,7 @@ function WorkspacePrintModalInner({
                     })}
 
                     {entry.totalUnits === 0 && !showEmptyChecklist && (
-                      <div className="border border-dashed border-slate-400 p-2.5 text-[9.5px] text-slate-500 text-center italic">
+                      <div className="border border-dashed border-slate-300 p-2.5 text-[9.5px] font-light text-slate-500 text-center italic">
                         Canal livre — 0 paletes ocupados ({entry.capacity} posições disponíveis)
                       </div>
                     )}
@@ -1326,40 +1331,40 @@ function WorkspacePrintModalInner({
 
       {/* Quadro de Ocorrências / Divergências na Conferência (Estilo DriveInGrid G300) */}
       {showDivergenceTable && layoutMode === "manifesto" && (
-        <div className="ws-avoid-break mt-4 border-t-2 border-black pt-2.5">
-          <div className="text-[9px] font-bold uppercase tracking-wider mb-1.5">
+        <div className="ws-avoid-break mt-4 border-t border-slate-900 pt-2.5">
+          <div className="text-[9px] font-medium uppercase tracking-wider text-slate-800 mb-1.5">
             Ocorrências / Divergências na Conferência Física
           </div>
-          <table className="w-full border-collapse border border-black text-[9px]">
+          <table className="w-full border-collapse border border-slate-800 text-[9px]">
             <thead>
-              <tr className="bg-[#E5E7EB]">
-                <th className="border border-black p-1 text-left w-28">Posição / Canal</th>
-                <th className="border border-black p-1 text-center w-16">Nível/Prof.</th>
-                <th className="border border-black p-1 text-left w-28">SKU Encontrado</th>
-                <th className="border border-black p-1 text-center w-20">Qtd. Física</th>
-                <th className="border border-black p-1 text-left">Observação / Ação</th>
+              <tr className="bg-slate-100/80">
+                <th className="border border-slate-800 p-1 text-left font-medium text-slate-700 w-28">Posição / Canal</th>
+                <th className="border border-slate-800 p-1 text-center font-medium text-slate-700 w-16">Nível/Prof.</th>
+                <th className="border border-slate-800 p-1 text-left font-medium text-slate-700 w-28">SKU Encontrado</th>
+                <th className="border border-slate-800 p-1 text-center font-medium text-slate-700 w-20">Qtd. Física</th>
+                <th className="border border-slate-800 p-1 text-left font-medium text-slate-700">Observação / Ação</th>
               </tr>
             </thead>
             <tbody>
               {[1, 2, 3, 4].map((row) => (
                 <tr key={row} className="h-5">
-                  <td className="border border-black p-1" />
-                  <td className="border border-black p-1" />
-                  <td className="border border-black p-1" />
-                  <td className="border border-black p-1" />
-                  <td className="border border-black p-1" />
+                  <td className="border border-slate-800 p-1" />
+                  <td className="border border-slate-800 p-1" />
+                  <td className="border border-slate-800 p-1" />
+                  <td className="border border-slate-800 p-1" />
+                  <td className="border border-slate-800 p-1" />
                 </tr>
               ))}
             </tbody>
           </table>
-          <div className="mt-3 flex justify-between text-[8.5px] text-slate-600">
+          <div className="mt-3 flex justify-between text-[8.5px] font-light text-slate-600">
             <span>Conferente: _______________________________________</span>
             <span>Data / Turno: ____/____/______ · Turno: ____</span>
           </div>
         </div>
       )}
 
-      <div className="mt-5 pt-2 border-t border-slate-300 flex items-center justify-between text-[8px] font-semibold text-slate-500 uppercase tracking-wider">
+      <div className="mt-5 pt-2 border-t border-slate-200 flex items-center justify-between text-[8px] font-light text-slate-500 uppercase tracking-wider">
         <span>Documento operacional para conferência física — {(workspaceName || "Workspace").toUpperCase()}</span>
         <span>Impresso em {new Date().toLocaleDateString("pt-BR")}</span>
       </div>
@@ -1377,12 +1382,17 @@ function WorkspacePrintModalInner({
                 background: #ffffff !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                font-family: ${G300_PRINT_FONT} !important;
+                font-weight: 400;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
               }
               body > *:not(#workspace-print-portal) {
                 display: none !important;
+              }
+              #workspace-print-portal,
+              #workspace-print-portal * {
+                font-family: ${G300_PRINT_FONT} !important;
               }
               #workspace-print-portal {
                 display: block !important;
@@ -1413,6 +1423,7 @@ function WorkspacePrintModalInner({
           <div
             id="workspace-print-portal"
             className="hidden print:block print:bg-white print:text-black print:w-full"
+            style={{ fontFamily: G300_PRINT_FONT }}
           >
             {printableSheetContent}
           </div>,
@@ -1745,8 +1756,9 @@ function WorkspacePrintModalInner({
                     ? "w-full max-w-[1060px] min-h-[720px]"
                     : "w-full max-w-[794px] min-h-[1080px]"
                 )}
+                style={{ fontFamily: G300_PRINT_FONT }}
               >
-                <div className="flex items-center justify-between pb-2 mb-3 border-b border-dashed border-slate-300 text-[10px] font-mono text-slate-500">
+                <div className="flex items-center justify-between pb-2 mb-3 border-b border-dashed border-slate-300 text-[10px] font-light text-slate-500">
                   <span className="flex items-center gap-1.5">
                     <FileText size={12} />
                     <span>PRÉ-VISUALIZAÇÃO A4 ({orientation === "landscape" ? "PAISAGEM" : "RETRATO"})</span>

@@ -3718,56 +3718,59 @@ function DashboardPage() {
 
       {/* Printable Report (Hidden normally) */}
       {!devolucaoPrintPayload && printData.length > 0 && (
-        <div className="hidden print:block print:bg-white print:text-black print:p-2 print:w-full">
+        <div
+          className="hidden print:block print:bg-white print:text-black print:p-2 print:w-full antialiased"
+          style={{ fontFamily: "'Inter', Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}
+        >
           {isExportingPDF ? (
             /* Layout 1: Relatório de Produtos (SKU Summary) */
-            <div className="font-sans">
-              <div className="flex justify-between items-center border-b-[2px] border-black pb-2 mb-6">
+            <div>
+              <div className="flex justify-between items-center border-b border-slate-900 pb-2 mb-6">
                 <div>
-                  <h1 className="text-xl font-semibold uppercase tracking-tight">Relação de Produtos por Estoque</h1>
-                  <p className="text-[10px] font-medium text-slate-500 uppercase">G300 PAINEL OPERACIONAL</p>
+                  <h1 className="text-xl font-light uppercase tracking-tight text-slate-950">Relação de Produtos por Estoque</h1>
+                  <p className="text-[10px] font-normal text-slate-500 uppercase tracking-wider">G300 PAINEL OPERACIONAL</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-[10px] font-medium uppercase">{new Date().toLocaleString('pt-BR')}</p>
+                  <p className="text-[10px] font-light uppercase text-slate-600">{new Date().toLocaleString('pt-BR')}</p>
                   <p className="text-[10px] font-medium text-blue-600 uppercase">{printData.length} SKUs Encontrados</p>
                 </div>
               </div>
 
-              <table className="w-full border-collapse border border-black text-[10px]">
+              <table className="w-full border-collapse border border-slate-800 text-[10px]">
                 <thead>
-                  <tr className="bg-slate-100">
-                    <th className="border border-black p-2 text-left font-semibold uppercase w-24">SKU</th>
-                    <th className="border border-black p-2 text-left font-semibold uppercase">Descrição</th>
-                    <th className="border border-black p-2 text-center font-semibold uppercase w-16">Peças</th>
-                    <th className="border border-black p-2 text-center font-semibold uppercase w-16">Paletes</th>
-                    <th className="border border-black p-2 text-center font-semibold uppercase w-16">Posições</th>
-                    <th className="border border-black p-2 text-left font-semibold uppercase w-48">Observações</th>
+                  <tr className="bg-slate-50">
+                    <th className="border border-slate-800 p-2 text-left font-medium uppercase tracking-wider w-24">SKU</th>
+                    <th className="border border-slate-800 p-2 text-left font-medium uppercase tracking-wider">Descrição</th>
+                    <th className="border border-slate-800 p-2 text-center font-medium uppercase tracking-wider w-16">Peças</th>
+                    <th className="border border-slate-800 p-2 text-center font-medium uppercase tracking-wider w-16">Paletes</th>
+                    <th className="border border-slate-800 p-2 text-center font-medium uppercase tracking-wider w-16">Posições</th>
+                    <th className="border border-slate-800 p-2 text-left font-medium uppercase tracking-wider w-48">Observações</th>
                   </tr>
                 </thead>
                 <tbody>
                   {printData.map((item, idx) => (
-                    <tr key={idx} className="border border-black">
-                      <td className="border border-black p-2 font-bold">{item.produto}</td>
-                      <td className="border border-black p-2 text-[9px]">{item.descricao}</td>
-                      <td className="border border-black p-2 text-center font-bold">{fmtNum(item.quantidade_total)}</td>
-                      <td className="border border-black p-2 text-center">{item.total_paletes}</td>
-                      <td className="border border-black p-2 text-center">{item.total_posicoes}</td>
-                      <td className="border border-black p-2 text-[8px] italic">{item.observacao || "-"}</td>
+                    <tr key={idx} className="border border-slate-300">
+                      <td className="border border-slate-800 p-2 font-medium text-slate-900">{item.produto}</td>
+                      <td className="border border-slate-800 p-2 text-[9px] font-light text-slate-700">{item.descricao}</td>
+                      <td className="border border-slate-800 p-2 text-center font-medium tabular-nums">{fmtNum(item.quantidade_total)}</td>
+                      <td className="border border-slate-800 p-2 text-center font-normal tabular-nums">{item.total_paletes}</td>
+                      <td className="border border-slate-800 p-2 text-center font-normal tabular-nums">{item.total_posicoes}</td>
+                      <td className="border border-slate-800 p-2 text-[8px] font-light italic text-slate-600">{item.observacao || "-"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
 
               <div className="mt-8 pt-4 border-t border-slate-200 text-center">
-                <p className="text-[8px] font-medium text-slate-400 uppercase tracking-widest">Documento interno para conferência operacional — AG G300</p>
+                <p className="text-[8px] font-light text-slate-400 uppercase tracking-widest">Documento interno para conferência operacional — AG G300</p>
               </div>
             </div>
           ) : (
             /* Layout 2: Manifesto de Conferência (By Position Mapping) */
             <>
-              <div className="flex justify-between items-center border-b-[2px] border-black pb-1 mb-4">
+              <div className="flex justify-between items-center border-b border-slate-900 pb-1.5 mb-4">
                 <div>
-                  <h1 className="text-[16px] font-semibold uppercase tracking-tight">Manifesto de Conferência de Drive - G300</h1>
+                  <h1 className="text-[17px] font-light uppercase tracking-tight text-slate-950">Manifesto de Conferência de Drive - G300</h1>
                   {(() => {
                     const totalMapeado = printData.reduce((acc, curr) => acc + (Number(curr.quantidade_total || curr.quantidade) || 0), 0);
                     const uniqueSkus = Array.from(new Set(printData.map(item => String(item.produto || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')).filter(Boolean)));
@@ -3775,34 +3778,34 @@ function DashboardPage() {
                       const sku = uniqueSkus[0];
                       const qty = a501PrintMap[sku] || 0;
                       return (
-                        <p className="text-[10.5px] font-bold text-slate-800 uppercase mt-0.5">
-                          Produto: {sku} • Total Mapeado: {fmtNum(totalMapeado)} UN • Saldo A501: {fmtNum(qty)} UN
+                        <p className="text-[10.5px] font-normal text-slate-700 uppercase mt-0.5 tracking-wide">
+                          Produto: <strong className="font-medium text-slate-950">{sku}</strong> • Total Mapeado: <strong className="font-medium text-slate-950">{fmtNum(totalMapeado)} UN</strong> • Saldo A501: <strong className="font-medium text-slate-950">{fmtNum(qty)} UN</strong>
                         </p>
                       );
                     } else if (uniqueSkus.length > 1 && uniqueSkus.length <= 5) {
                       return (
-                        <p className="text-[9px] font-semibold text-slate-800 uppercase mt-0.5">
-                          Total Mapeado: {fmtNum(totalMapeado)} UN | Saldo A501: {uniqueSkus.map(sku => `${sku} (${fmtNum(a501PrintMap[sku] || 0)})`).join(' | ')}
+                        <p className="text-[9px] font-normal text-slate-700 uppercase mt-0.5 tracking-wide">
+                          Total Mapeado: <strong className="font-medium text-slate-950">{fmtNum(totalMapeado)} UN</strong> | Saldo A501: {uniqueSkus.map(sku => `${sku} (${fmtNum(a501PrintMap[sku] || 0)})`).join(' | ')}
                         </p>
                       );
                     } else if (uniqueSkus.length > 5) {
                       const totalA501 = uniqueSkus.reduce((sum, sku) => sum + (a501PrintMap[sku] || 0), 0);
                       return (
-                        <p className="text-[10px] font-bold text-slate-800 uppercase mt-0.5">
-                          Total Mapeado: {fmtNum(totalMapeado)} UN • Total Saldo A501: {fmtNum(totalA501)} UN
+                        <p className="text-[10px] font-normal text-slate-700 uppercase mt-0.5 tracking-wide">
+                          Total Mapeado: <strong className="font-medium text-slate-950">{fmtNum(totalMapeado)} UN</strong> • Total Saldo A501: <strong className="font-medium text-slate-950">{fmtNum(totalA501)} UN</strong>
                         </p>
                       );
                     }
                     return (
-                      <p className="text-[10.5px] font-bold text-slate-800 uppercase mt-0.5">
-                        Total Mapeado: {fmtNum(totalMapeado)} UN
+                      <p className="text-[10.5px] font-normal text-slate-700 uppercase mt-0.5 tracking-wide">
+                        Total Mapeado: <strong className="font-medium text-slate-950">{fmtNum(totalMapeado)} UN</strong>
                       </p>
                     );
                   })()}
                 </div>
                 <div className="text-right">
-                  <p className="text-[8px] font-medium text-slate-500 uppercase">{new Date().toLocaleString('pt-BR')}</p>
-                  <p className="text-[8px] font-bold text-blue-600 uppercase">({printData.length} Registros)</p>
+                  <p className="text-[8px] font-light text-slate-500 uppercase">{new Date().toLocaleString('pt-BR')}</p>
+                  <p className="text-[8px] font-medium text-blue-600 uppercase">({printData.length} Registros)</p>
                 </div>
               </div>
 
@@ -3825,14 +3828,14 @@ function DashboardPage() {
                   if (sortedLevels.length === 0) return null;
 
                   return (
-                    <div key={posId} className="avoid-break font-sans">
+                    <div key={posId} className="avoid-break">
                       {/* Header */}
-                      <div className="bg-[#E5E7EB] px-3 py-1 flex justify-between items-baseline border border-[#D1D5DB]">
+                      <div className="bg-[#F1F5F9] px-3 py-1 flex justify-between items-baseline border border-slate-800">
                         <div className="flex items-baseline gap-2">
-                          <span className="text-[12px] font-semibold tracking-tight">{posId}</span>
-                          <span className="text-[7px] font-bold uppercase opacity-60">Cap. {items[0]?.capacidade || "--"}</span>
+                          <span className="text-[12px] font-medium tracking-tight text-slate-950">{posId}</span>
+                          <span className="text-[7.5px] font-light uppercase text-slate-600">Cap. {items[0]?.capacidade || "--"}</span>
                         </div>
-                        <span className="text-[10px] font-bold">Qtd. Total: {fmtNum(totalPosUnits)}</span>
+                        <span className="text-[10px] font-medium tabular-nums text-slate-900">Qtd. Total: {fmtNum(totalPosUnits)}</span>
                       </div>
 
                       {/* Levels */}
@@ -3880,8 +3883,8 @@ function DashboardPage() {
 
                           return (
                             <div key={lvl} className="flex items-stretch gap-1">
-                              <div className="w-8 border border-black flex items-center justify-center shrink-0">
-                                <span className="text-[9px] font-semibold">N{lvl}</span>
+                              <div className="w-8 border border-slate-800 bg-slate-50 flex items-center justify-center shrink-0">
+                                <span className="text-[9px] font-medium text-slate-800">N{lvl}</span>
                               </div>
 
                               <div className="flex-1 space-y-[-1px]">
@@ -3889,19 +3892,19 @@ function DashboardPage() {
                                   const pDepthsString = group.depths.sort((a, b) => a - b).join(", ");
 
                                   return (
-                                    <div key={gIdx} className="flex border border-black min-h-[1.2rem] items-stretch">
-                                      <div className="w-20 border-r border-black px-1.5 flex items-center justify-center shrink-0 bg-white">
-                                        <span className="text-[9.5px] font-bold uppercase">P {pDepthsString || "-"}</span>
+                                    <div key={gIdx} className="flex border border-slate-800 min-h-[1.2rem] items-stretch">
+                                      <div className="w-20 border-r border-slate-800 px-1.5 flex items-center justify-center shrink-0 bg-white">
+                                        <span className="text-[9px] font-normal uppercase text-slate-700">P {pDepthsString || "-"}</span>
                                       </div>
 
                                       <div className="flex-1 flex flex-col">
                                         {group.items.map((item, iIdx) => (
-                                          <div key={iIdx} className={`flex flex-1 ${iIdx > 0 ? 'border-t border-black' : ''}`}>
-                                            <div className="flex-1 px-2 border-r border-black flex items-center min-w-0">
-                                              <span className="text-[9.5px] font-semibold uppercase truncate">CÓD: {item.sku}</span>
+                                          <div key={iIdx} className={`flex flex-1 ${iIdx > 0 ? 'border-t border-slate-800' : ''}`}>
+                                            <div className="flex-1 px-2 border-r border-slate-800 flex items-center min-w-0">
+                                              <span className="text-[9.5px] font-medium uppercase truncate text-slate-900">CÓD: {item.sku}</span>
                                             </div>
                                             <div className="w-24 px-2 flex items-center justify-end shrink-0">
-                                              <span className="text-[12px] font-semibold">{fmtNum(item.portion)} UN</span>
+                                              <span className="text-[11px] font-medium tabular-nums text-slate-900">{fmtNum(item.portion)} UN</span>
                                             </div>
                                           </div>
                                         ))}
@@ -3926,11 +3929,11 @@ function DashboardPage() {
       <style dangerouslySetInnerHTML={{
         __html: `
         @media print {
-          body { background: white !important; padding: 0 !important; margin: 0 !important; font-family: -apple-system, system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          body { background: white !important; padding: 0 !important; margin: 0 !important; font-family: 'Inter', Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important; font-weight: 400; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .no-print { display: none !important; }
           .avoid-break { page-break-inside: avoid; break-inside: avoid; }
           @page { margin: 0.8cm; size: portrait; }
-          * { transition: none !important; color-adjust: exact; }
+          * { transition: none !important; color-adjust: exact; font-family: 'Inter', Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important; }
           aside { display: none !important; }
           main { margin-left: 0 !important; }
         }
@@ -4362,7 +4365,7 @@ function DashboardPage() {
                                     return `<tr><td>${c.produto}</td><td>${c.descricao}</td><td>${k.qtdFisica}</td><td>${k.qtdSistema}</td><td>${saldo}</td></tr>`;
                                   }).join('');
 
-                                  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Confronto ${typeLabel} - ${filterLabel}</title><style>body{font-family:sans-serif;font-size:12px;padding:20px}h2{margin-bottom:16px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px;text-align:left}th{background:#1e3a8a;color:white}tr:nth-child(even){background:#f8fafc}@media print{button{display:none}}</style></head><body><h2>Confronto de Saldos - ${typeLabel} (${filterLabel})</h2><p style="color:#64748b;margin-bottom:12px">Gerado em ${new Date().toLocaleString('pt-BR')}</p><table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd Física</th><th>Qtd Sistema</th><th>Saldo</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+                                  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Confronto ${typeLabel} - ${filterLabel}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap"><style>body{font-family:'Inter',Arial,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-weight:400;font-size:12px;padding:20px;color:#0f172a}h2{margin-bottom:12px;font-weight:300;font-size:20px;letter-spacing:-0.02em}table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left;font-weight:400}th{background:#1e3a8a;color:white;font-weight:500;font-size:11px;letter-spacing:0.03em}tr:nth-child(even){background:#f8fafc}@media print{button{display:none}}</style></head><body><h2>Confronto de Saldos - ${typeLabel} (${filterLabel})</h2><p style="color:#64748b;margin-bottom:12px;font-weight:300">Gerado em ${new Date().toLocaleString('pt-BR')}</p><table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd Física</th><th>Qtd Sistema</th><th>Saldo</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
                                   const w = window.open('', '_blank');
                                   if (w) { w.document.write(html); w.document.close(); w.focus(); w.print(); }
                                 }}
@@ -5791,14 +5794,17 @@ function DashboardPage() {
           {/* PDF Print Template (Multi-Page Support) */}
           {
             !devolucaoPrintPayload && isExportingPDF && printData.length > 0 && (
-              <div className="hidden print:block relative bg-white min-h-screen w-full text-black font-sans leading-tight p-6">
+              <div
+                className="hidden print:block relative bg-white min-h-screen w-full text-black leading-tight p-6 antialiased"
+                style={{ fontFamily: "'Inter', Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}
+              >
 
                 {/* Header Corporativo Ultra Compacto */}
-                <div className="border-b-[1.5px] border-black pb-2 mb-4 flex justify-between items-end">
+                <div className="border-b border-slate-900 pb-2 mb-4 flex justify-between items-end">
                   <div>
-                    <p className="text-[7px] font-bold uppercase tracking-[0.2em] text-black/50 mb-0.5">Auditoria Logística G300</p>
-                    <h1 className="text-xl font-semibold uppercase tracking-tight leading-none mb-1">Relação de Produtos e Divergências</h1>
-                    <div className="flex gap-3 text-[6px] font-bold uppercase">
+                    <p className="text-[7px] font-medium uppercase tracking-[0.2em] text-black/50 mb-0.5">Auditoria Logística G300</p>
+                    <h1 className="text-xl font-light uppercase tracking-tight leading-none mb-1 text-slate-950">Relação de Produtos e Divergências</h1>
+                    <div className="flex gap-3 text-[6.5px] font-normal uppercase text-slate-700">
                       <span>Status: {exportTab === "simple" || (exportOptions.includeWet && exportOptions.includeTilted && exportOptions.includeTraditional) ? 'Todas' : [exportOptions.includeWet && 'Molhados', exportOptions.includeTilted && 'Tombados', exportOptions.includeTraditional && 'Tradicional'].filter(Boolean).join(' + ')}</span>
                       <span className="text-black/20">|</span>
                       <span>Local: {exportTab === "simple" || (exportOptions.includeAllocated && exportOptions.includeNotAllocated) ? 'Todos' : exportOptions.includeAllocated ? 'Alocados' : 'S/P'}</span>
@@ -5813,48 +5819,48 @@ function DashboardPage() {
                     </div>
                   </div>
                   <div className="text-right flex flex-col items-end">
-                    <p className="text-[10px] font-bold">{new Date().toLocaleDateString('pt-BR')} â€” {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
+                    <p className="text-[10px] font-light text-slate-600 tabular-nums">{new Date().toLocaleDateString('pt-BR')} — {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</p>
                   </div>
                 </div>
 
                 {/* Resumo Gerencial Ultra Compacto */}
                 <div className="grid grid-cols-2 gap-3 mb-4">
-                  <div className="px-3 py-2 border border-black flex items-center justify-between">
-                    <span className="text-[7px] font-bold uppercase text-black/60 tracking-wider">SKUs Auditados:</span>
-                    <span className="text-sm font-semibold">{printData.length}</span>
+                  <div className="px-3 py-2 border border-slate-800 flex items-center justify-between">
+                    <span className="text-[7px] font-medium uppercase text-black/60 tracking-wider">SKUs Auditados:</span>
+                    <span className="text-sm font-normal tabular-nums">{printData.length}</span>
                   </div>
-                  <div className="px-3 py-2 border border-black flex items-center justify-between">
-                    <span className="text-[7px] font-bold uppercase text-black/60 tracking-wider">Peças Físicas G300:</span>
-                    <span className="text-sm font-semibold">{printData.reduce((acc, curr) => acc + curr.quantidade_total, 0).toLocaleString('pt-BR')}</span>
+                  <div className="px-3 py-2 border border-slate-800 flex items-center justify-between">
+                    <span className="text-[7px] font-medium uppercase text-black/60 tracking-wider">Peças Físicas G300:</span>
+                    <span className="text-sm font-normal tabular-nums">{printData.reduce((acc, curr) => acc + curr.quantidade_total, 0).toLocaleString('pt-BR')}</span>
                   </div>
                 </div>
 
                 {/* Tabela de Dados Formal */}
                 <table className="w-full text-[9px] border-collapse">
                   <thead className="print:table-header-group">
-                    <tr className="border-y-[1.5px] border-black bg-slate-50/50">
-                      <th className="px-3 py-2 text-left font-bold uppercase tracking-tight w-[85px]">SKU</th>
-                      <th className="px-3 py-2 text-left font-bold uppercase tracking-tight w-[240px]">Descrição</th>
-                      <th className="px-3 py-2 text-right font-bold uppercase tracking-tight w-[60px]">PÇS</th>
-                      <th className="px-3 py-2 text-right font-bold uppercase tracking-tight w-[45px]">PLTS</th>
-                      <th className="px-3 py-2 text-right font-bold uppercase tracking-tight w-[45px]">POS</th>
-                      {exportOptions.includeWet && <th className="px-3 py-2 text-right font-bold uppercase tracking-tight w-[55px]">Molhado</th>}
-                      {exportOptions.includeTilted && <th className="px-3 py-2 text-right font-bold uppercase tracking-tight w-[55px]">Tombado</th>}
-                      {exportOptions.includeObservations && <th className="px-3 py-2 text-left font-bold uppercase tracking-tight">Obs.</th>}
+                    <tr className="border-y border-slate-900 bg-slate-50/70">
+                      <th className="px-3 py-2 text-left font-medium uppercase tracking-wider w-[85px] text-slate-700">SKU</th>
+                      <th className="px-3 py-2 text-left font-medium uppercase tracking-wider w-[240px] text-slate-700">Descrição</th>
+                      <th className="px-3 py-2 text-right font-medium uppercase tracking-wider w-[60px] text-slate-700">PÇS</th>
+                      <th className="px-3 py-2 text-right font-medium uppercase tracking-wider w-[45px] text-slate-700">PLTS</th>
+                      <th className="px-3 py-2 text-right font-medium uppercase tracking-wider w-[45px] text-slate-700">POS</th>
+                      {exportOptions.includeWet && <th className="px-3 py-2 text-right font-medium uppercase tracking-wider w-[55px] text-slate-700">Molhado</th>}
+                      {exportOptions.includeTilted && <th className="px-3 py-2 text-right font-medium uppercase tracking-wider w-[55px] text-slate-700">Tombado</th>}
+                      {exportOptions.includeObservations && <th className="px-3 py-2 text-left font-medium uppercase tracking-wider text-slate-700">Obs.</th>}
                     </tr>
                   </thead>
                   <tbody className="">
                     {printData.map((item, idx) => (
                       <tr key={idx} className="border-b border-black/10 break-inside-avoid">
-                        <td className="px-3 py-1.5 font-bold">{item.produto}</td>
-                        <td className="px-3 py-1.5 font-medium">{item.descricao}</td>
-                        <td className="px-3 py-1.5 text-right font-semibold">{item.quantidade_total.toLocaleString('pt-BR')}</td>
-                        <td className="px-3 py-1.5 text-right font-bold">{item.total_paletes}</td>
-                        <td className="px-3 py-1.5 text-right font-bold">{item.total_posicoes}</td>
-                        {exportOptions.includeWet && <td className="px-3 py-1.5 text-right font-bold">{item.dmg_molhado.toLocaleString('pt-BR')}</td>}
-                        {exportOptions.includeTilted && <td className="px-3 py-1.5 text-right font-bold">{item.dmg_tombada.toLocaleString('pt-BR')}</td>}
+                        <td className="px-3 py-1.5 font-medium text-slate-900">{item.produto}</td>
+                        <td className="px-3 py-1.5 font-light text-slate-700">{item.descricao}</td>
+                        <td className="px-3 py-1.5 text-right font-medium tabular-nums">{item.quantidade_total.toLocaleString('pt-BR')}</td>
+                        <td className="px-3 py-1.5 text-right font-normal tabular-nums">{item.total_paletes}</td>
+                        <td className="px-3 py-1.5 text-right font-normal tabular-nums">{item.total_posicoes}</td>
+                        {exportOptions.includeWet && <td className="px-3 py-1.5 text-right font-normal tabular-nums">{item.dmg_molhado.toLocaleString('pt-BR')}</td>}
+                        {exportOptions.includeTilted && <td className="px-3 py-1.5 text-right font-normal tabular-nums">{item.dmg_tombada.toLocaleString('pt-BR')}</td>}
                         {exportOptions.includeObservations && (
-                          <td className="px-3 py-1.5 font-normal text-black/70 italic text-[7px] leading-snug">
+                          <td className="px-3 py-1.5 font-light text-black/70 italic text-[7px] leading-snug">
                             {item.observacao}
                           </td>
                         )}

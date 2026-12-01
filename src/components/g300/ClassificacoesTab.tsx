@@ -1141,66 +1141,69 @@ export function ClassificacoesPrintReport({
   if (!rows || rows.length === 0) return null
 
   return (
-    <div className="hidden print:block print:bg-white print:text-black print:p-4 print:w-full font-sans">
-      <div className="flex justify-between items-end border-b-2 border-black pb-2 mb-4">
+    <div
+      className="hidden print:block print:bg-white print:text-black print:p-4 print:w-full antialiased"
+      style={{ fontFamily: "'Inter', Arial, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}
+    >
+      <div className="flex justify-between items-end border-b border-slate-900 pb-2 mb-4">
         <div>
-          <p className="text-[8px] font-bold uppercase tracking-[0.2em] text-black/60">
+          <p className="text-[8px] font-medium uppercase tracking-[0.2em] text-black/60">
             AG G300 — Consulta por Classificação (Regra B)
           </p>
-          <h1 className="text-lg font-bold uppercase tracking-tight">
+          <h1 className="text-lg font-light uppercase tracking-tight text-slate-950">
             Relatório Individual — Classificação: {classificacaoFilter === "todas" ? "Todas" : classificacaoFilter}
           </h1>
-          <p className="text-[9px] text-black/80 mt-0.5">
+          <p className="text-[9px] font-light text-black/80 mt-0.5">
             Filtros aplicados: Classificação={classificacaoFilter === "todas" ? "Todas" : classificacaoFilter} • Local={localFilter.toUpperCase()} • Nível={nivelFilter === "todos" ? "Todos" : nivelFilter} • Prof.={profFilter === "todos" ? "Todas" : profFilter} • Avaria={avariaFilter}
             {searchQuery.trim() ? ` • Busca="${searchQuery.trim()}"` : ""}
           </p>
         </div>
         <div className="text-right">
-          <p className="text-[9px] font-semibold uppercase">{new Date().toLocaleString("pt-BR")}</p>
-          <p className="text-[10px] font-bold uppercase">
+          <p className="text-[9px] font-light uppercase text-slate-600">{new Date().toLocaleString("pt-BR")}</p>
+          <p className="text-[10px] font-medium uppercase text-slate-900">
             {rows.length} Registros • {fmtNum(rows.reduce((s, r) => s + (Number(r.quantidade_total) || 0), 0))} Peças
           </p>
         </div>
       </div>
 
-      <table className="w-full border-collapse border border-black text-[9px]">
+      <table className="w-full border-collapse border border-slate-800 text-[9px]">
         <thead>
-          <tr className="bg-slate-100">
-            <th className="border border-black p-1.5 text-left font-bold uppercase">ID</th>
-            <th className="border border-black p-1.5 text-center font-bold uppercase">Prof.</th>
-            <th className="border border-black p-1.5 text-center font-bold uppercase">Nível</th>
-            <th className="border border-black p-1.5 text-left font-bold uppercase">Classificação</th>
-            <th className="border border-black p-1.5 text-left font-bold uppercase">Posição</th>
-            <th className="border border-black p-1.5 text-left font-bold uppercase">Código</th>
-            <th className="border border-black p-1.5 text-left font-bold uppercase">Descrição</th>
-            <th className="border border-black p-1.5 text-right font-bold uppercase">Qtd</th>
-            <th className="border border-black p-1.5 text-right font-bold uppercase">Tomb.</th>
-            <th className="border border-black p-1.5 text-right font-bold uppercase">Molh.</th>
-            <th className="border border-black p-1.5 text-left font-bold uppercase">Observação</th>
-            <th className="border border-black p-1.5 text-left font-bold uppercase">Últ. Alteração</th>
+          <tr className="bg-slate-50">
+            <th className="border border-slate-800 p-1.5 text-left font-medium uppercase tracking-wider">ID</th>
+            <th className="border border-slate-800 p-1.5 text-center font-medium uppercase tracking-wider">Prof.</th>
+            <th className="border border-slate-800 p-1.5 text-center font-medium uppercase tracking-wider">Nível</th>
+            <th className="border border-slate-800 p-1.5 text-left font-medium uppercase tracking-wider">Classificação</th>
+            <th className="border border-slate-800 p-1.5 text-left font-medium uppercase tracking-wider">Posição</th>
+            <th className="border border-slate-800 p-1.5 text-left font-medium uppercase tracking-wider">Código</th>
+            <th className="border border-slate-800 p-1.5 text-left font-medium uppercase tracking-wider">Descrição</th>
+            <th className="border border-slate-800 p-1.5 text-right font-medium uppercase tracking-wider">Qtd</th>
+            <th className="border border-slate-800 p-1.5 text-right font-medium uppercase tracking-wider">Tomb.</th>
+            <th className="border border-slate-800 p-1.5 text-right font-medium uppercase tracking-wider">Molh.</th>
+            <th className="border border-slate-800 p-1.5 text-left font-medium uppercase tracking-wider">Observação</th>
+            <th className="border border-slate-800 p-1.5 text-left font-medium uppercase tracking-wider">Últ. Alteração</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row: any, idx: number) => (
-            <tr key={row.id ?? idx} className="border border-black break-inside-avoid">
-              <td className="border border-black p-1.5 font-bold">{row.id_palete || "-"}</td>
-              <td className="border border-black p-1.5 text-center">{row.profundidade !== undefined && row.profundidade !== null && row.profundidade !== "" ? row.profundidade : "-"}</td>
-              <td className="border border-black p-1.5 text-center">{row.nivel !== undefined && row.nivel !== null && row.nivel !== "" ? row.nivel : "-"}</td>
-              <td className="border border-black p-1.5 font-semibold">{extractRowClassificacao(row) || "Não definido"}</td>
-              <td className="border border-black p-1.5">{row.posicao || "Chão"}</td>
-              <td className="border border-black p-1.5 font-bold">{row.produto || "-"}</td>
-              <td className="border border-black p-1.5 text-[8px]">{row.descricao || "-"}</td>
-              <td className="border border-black p-1.5 text-right font-bold">{fmtNum(Number(row.quantidade_total) || 0)}</td>
-              <td className="border border-black p-1.5 text-right">{fmtNum(Number(row.qtd_tombada) || 0)}</td>
-              <td className="border border-black p-1.5 text-right">{fmtNum(Number(row.qtd_molhado) || 0)}</td>
-              <td className="border border-black p-1.5 text-[8px]">{row.observacao || "-"}</td>
-              <td className="border border-black p-1.5 text-[8px]">{row.ultima_alteracao ? String(row.ultima_alteracao) : "-"}</td>
+            <tr key={row.id ?? idx} className="border border-slate-300 break-inside-avoid">
+              <td className="border border-slate-800 p-1.5 font-medium">{row.id_palete || "-"}</td>
+              <td className="border border-slate-800 p-1.5 text-center font-normal tabular-nums">{row.profundidade !== undefined && row.profundidade !== null && row.profundidade !== "" ? row.profundidade : "-"}</td>
+              <td className="border border-slate-800 p-1.5 text-center font-normal tabular-nums">{row.nivel !== undefined && row.nivel !== null && row.nivel !== "" ? row.nivel : "-"}</td>
+              <td className="border border-slate-800 p-1.5 font-normal">{extractRowClassificacao(row) || "Não definido"}</td>
+              <td className="border border-slate-800 p-1.5 font-normal">{row.posicao || "Chão"}</td>
+              <td className="border border-slate-800 p-1.5 font-medium">{row.produto || "-"}</td>
+              <td className="border border-slate-800 p-1.5 text-[8px] font-light text-slate-700">{row.descricao || "-"}</td>
+              <td className="border border-slate-800 p-1.5 text-right font-medium tabular-nums">{fmtNum(Number(row.quantidade_total) || 0)}</td>
+              <td className="border border-slate-800 p-1.5 text-right font-normal tabular-nums">{fmtNum(Number(row.qtd_tombada) || 0)}</td>
+              <td className="border border-slate-800 p-1.5 text-right font-normal tabular-nums">{fmtNum(Number(row.qtd_molhado) || 0)}</td>
+              <td className="border border-slate-800 p-1.5 text-[8px] font-light">{row.observacao || "-"}</td>
+              <td className="border border-slate-800 p-1.5 text-[8px] font-light">{row.ultima_alteracao ? String(row.ultima_alteracao) : "-"}</td>
             </tr>
           ))}
         </tbody>
       </table>
 
-      <div className="mt-6 pt-3 border-t border-black/30 flex justify-between text-[8px] uppercase text-black/70">
+      <div className="mt-6 pt-3 border-t border-slate-300 flex justify-between text-[8px] font-light uppercase text-black/70">
         <span>Listagem linha a linha (sem agrupamento por ID/Profundidade/Nível)</span>
         <span>Documento Interno — G300 Avarias</span>
       </div>
