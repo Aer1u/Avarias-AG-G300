@@ -13,6 +13,13 @@
 import { supabase } from "./supabase"
 import { DEFAULT_WORKSPACE_UUID, toWorkspaceUuid } from "./workspaceUuid"
 import { ITEMS_ANCHOR_CODE } from "./workspaceItemsSync"
+import {
+  fetchRelationalWorkspaceMap,
+  stripOperationalStockFromMapData,
+  syncWorkspaceLayoutToWms,
+} from "./wmsRepository"
+import type { MapObject } from "@/components/MapLibrary/types"
+import type { DimensionConfig } from "@/components/MapLibrary/dimensionsTypes"
 
 export type WorkspaceStatus = "active" | "archived"
 
@@ -128,7 +135,42 @@ class WorkspacesService {
       .then(async () => {
         try {
           const wsUuid = toWorkspaceUuid(ws.id)
-          const serialized = JSON.stringify(ws)
+          const cleanMapData = stripOperationalStockFromMapData(ws.mapData)
+          const cleanWs: WorkspaceMap = {
+            ...ws,
+            mapData: cleanMapData,
+          }
+
+          // Sincroniza layout e grade estrutural nas tabelas relacionais (wms_galpoes, wms_objetos, wms_posicoes)
+          if (cleanMapData) {
+            try {
+              const parsedMap = JSON.parse(cleanMapData)
+              const objs: MapObject[] = Array.isArray(parsedMap)
+                ? parsedMap
+                : Array.isArray(parsedMap?.objects)
+                ? parsedMap.objects
+                : []
+              if (objs.length > 0 || parsedMap?.objects) {
+                const wmsSync = await syncWorkspaceLayoutToWms({
+                  workspaceId: ws.id,
+                  workspaceName: ws.name,
+                  workspaceDescription: ws.description,
+                  ownerEmail: ws.ownerEmail,
+                  objects: objs,
+                  levelsConfig: parsedMap?.levelsConfig as DimensionConfig | undefined,
+                  depthConfig: parsedMap?.depthConfig as DimensionConfig | undefined,
+                  modelDefaults: parsedMap?.modelDefaults as Record<string, unknown> | undefined,
+                })
+                if (!wmsSync.success) {
+                  return { success: false, error: wmsSync.error }
+                }
+              }
+            } catch {
+              // ignore non-JSON mapData
+            }
+          }
+
+          const serialized = JSON.stringify(cleanWs)
 
           const { data: existing, error: selErr } = await supabase
             .from("business_systems")
@@ -145,14 +187,14 @@ class WorkspacesService {
           const payload = {
             workspace_id: wsUuid,
             code: WS_STATE_CODE,
-            name: ws.name,
+            name: cleanWs.name,
             description: serialized,
             color: "#f59e0b",
             icon: "🗺️",
             default_control_mode: "vinculado_saldo",
-            status: ws.status === "archived" ? "inativo" : "ativo",
-            responsible: ws.ownerEmail || null,
-            updated_at: ws.updatedAt || new Date().toISOString(),
+            status: cleanWs.status === "archived" ? "inativo" : "ativo",
+            responsible: cleanWs.ownerEmail || null,
+            updated_at: cleanWs.updatedAt || new Date().toISOString(),
           }
 
           if (existing?.id) {
@@ -347,7 +389,7 @@ class WorkspacesService {
                   ownerEmail: String(parsed.ownerEmail || row.responsible || "admin@nexus.local"),
                   ownerName: String(parsed.ownerName || parsed.ownerEmail || row.name || "Owner"),
                   objectsCount: Number(parsed.objectsCount) || 0,
-                  mapData: parsed.mapData,
+                  mapData: stripOperationalStockFromMapData(parsed.mapData),
                   createdAt: String(parsed.createdAt || row.created_at || new Date().toISOString()),
                   updatedAt: String(parsed.updatedAt || row.updated_at || new Date().toISOString()),
                   tags: Array.isArray(parsed.tags) ? parsed.tags : [],
@@ -401,6 +443,48 @@ class WorkspacesService {
         if (merged.length === 0 && !hadStorage && !deletedIds.has(DEFAULT_INITIAL_WORKSPACE.id)) {
           merged = [DEFAULT_INITIAL_WORKSPACE]
         }
+
+        // Quando as tabelas relacionais wms_* estiverem disponíveis, hidrata objetos e posições diretamente delas
+        const toUploadIds = new Set(toUpload.map((w) => w.id))
+        merged = await Promise.all(
+          merged.map(async (ws) => {
+            if (toUploadIds.has(ws.id)) return ws
+            const rel = await fetchRelationalWorkspaceMap(ws.id)
+            if (!rel || rel.objects.length === 0) return ws
+
+            let existingLevels: DimensionConfig | undefined
+            let existingDepth: DimensionConfig | undefined
+            let existingDefaults: Record<string, unknown> | undefined
+            if (ws.mapData) {
+              try {
+                const parsed = JSON.parse(ws.mapData)
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                  existingLevels = parsed.levelsConfig
+                  existingDepth = parsed.depthConfig
+                  existingDefaults = parsed.modelDefaults
+                }
+              } catch {
+                // ignore
+              }
+            }
+
+            const relMapData = JSON.stringify({
+              version: 2,
+              objects: rel.objects,
+              levelsConfig: rel.levelsConfig || existingLevels,
+              depthConfig: rel.depthConfig || existingDepth,
+              modelDefaults: rel.modelDefaults || existingDefaults,
+            })
+
+            return {
+              ...ws,
+              name: rel.galpao.nome || ws.name,
+              description: rel.galpao.descricao ?? ws.description,
+              objectsCount: rel.objects.length,
+              mapData: relMapData,
+            }
+          })
+        )
 
         if (typeof window !== "undefined") {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(merged))
@@ -516,9 +600,16 @@ class WorkspacesService {
       }
     }
 
+    const cleanPartial: Partial<WorkspaceMap> = {
+      ...partial,
+      ...(partial.mapData !== undefined
+        ? { mapData: stripOperationalStockFromMapData(partial.mapData) }
+        : {}),
+    }
+
     const updatedWs: WorkspaceMap = {
       ...ws,
-      ...partial,
+      ...cleanPartial,
       id: ws.id,
       ownerEmail: ws.ownerEmail,
       createdAt: ws.createdAt,

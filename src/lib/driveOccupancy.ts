@@ -203,6 +203,10 @@ export function filterItemsForDriveChannel(
     if (objectLabel && c.name) allKnownKeys.add(`${objectLabel} · ${c.name}`)
   })
 
+  const laneSuffix = channel.laneIndex
+    ? `-C${String(channel.laneIndex).padStart(2, "0")}`
+    : ""
+
   const isFirstChannel =
     Boolean(allChannels[0]) &&
     (allChannels[0].id === channel.id || allChannels[0].code === channel.code)
@@ -211,6 +215,7 @@ export function filterItemsForDriveChannel(
     const pos = String(it.posicao || "").trim()
     if (ownStrongKeys.has(pos)) return true
     if (ownCode && pos.endsWith(` · ${ownCode}`)) return true
+    if (laneSuffix && pos.toUpperCase().endsWith(laneSuffix)) return true
     if (isOwnNameUnique && (pos === ownName || pos.endsWith(` · ${ownName}`))) return true
     if (!isFirstChannel || allKnownKeys.has(pos)) return false
     // Fallback legado estrito: apenas itens sem vínculo de canal específico
@@ -233,16 +238,15 @@ export interface ChannelSlotLookupOptions {
 }
 
 /**
- * Retorna todos os slots únicos (level, depth) ocupados de um canal Drive-In.
- * Quando `includeTestPositions` é `false` (ex.: modo visualizador), ignora os
- * paletes de teste (`occupiedPositions`) do modo edição e considera somente dados reais.
+ * Retorna todos os slots únicos (level, depth) ocupados de um canal Drive-In
+ * exclusivamente a partir das ocupações reais (itens alocados / wms_ocupacoes).
  */
 export function getChannelOccupiedSlots(
   object: MapObject,
   channel: Partial<StorageChannel> | null | undefined,
   allChannels: Array<Partial<StorageChannel>>,
   allLocalItems: MapeamentoItem[],
-  includeTestPositions: boolean = true,
+  includeTestPositions: boolean = false,
   options?: ChannelSlotLookupOptions
 ): OccupiedSlotCoord[] {
   if (!channel && allChannels.length > 1) return []
@@ -259,7 +263,8 @@ export function getChannelOccupiedSlots(
 
   const slotsMap = new Map<string, OccupiedSlotCoord>()
 
-  if (includeTestPositions && Array.isArray(channel?.occupiedPositions)) {
+  // Pré-visualização efêmera apenas quando explicitamente passada em memória
+  if (includeTestPositions && Array.isArray(channel?.occupiedPositions) && channel.occupiedPositions.length > 0) {
     channel.occupiedPositions.forEach((pos: { level?: number; depth?: number }) => {
       const lvl = Math.max(1, Math.min(levels, Number(pos?.level) || 1))
       const dep = Math.max(1, Math.min(depths, Number(pos?.depth) || 1))

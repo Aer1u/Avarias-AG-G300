@@ -63,7 +63,8 @@ import {
   Presentation,
   Scissors,
   Repeat2,
-  Fan
+  Fan,
+  FileSpreadsheet
 } from "lucide-react"
 import {
   DriveInGrid,
@@ -94,6 +95,11 @@ import {
   recomputePalletCounts,
   isMissingClassificacaoColumnError,
 } from "@/lib/mapeamentoUtils"
+import {
+  exportG300ConfrontoToExcel,
+  exportG300MapeamentoCompletoToExcel,
+  type ConfrontoExcelRowInput,
+} from "@/lib/g300ExcelExport"
 
 type ViewType = "geral" | "posicoes" | "nao_alocados" | "produtos" | "molhados" | "quarentena" | "retrabalho"
 type DisplayMode = "mapa" | "tabela" | "misto" | "nao_alocados" | "quarentena" | "retrabalho" | "devolucoes"
@@ -4374,23 +4380,17 @@ function DashboardPage() {
                               </button>
                             )}
 
-                            {/* Exportar Excel do confronto atual */}
+                            {/* Exportar Excel do confronto atual (.xlsx com Total e zerados ocultos) */}
                             {topTab === 'confrontos' && confrontosData && (
                               <button
                                 onClick={() => {
                                   if (!confrontosData?.dados) return;
-                                  const typeLabel = confrontoType === 'fisico_x_a501' ? 'Fisico_vs_Sistema' : 'A501_vs_G501';
-                                  const filterLabel = exportFilter;
-
-                                  // Sort data by code ascending
-                                  let data = [...confrontosData.dados].sort((a: any, b: any) =>
-                                    a.produto.localeCompare(b.produto, undefined, { numeric: true, sensitivity: 'base' })
+                                  const sorted = [...(confrontosData.dados as Record<string, unknown>[])].sort((a, b) =>
+                                    String(a.produto || "").localeCompare(String(b.produto || ""), "pt-BR", { numeric: true, sensitivity: 'base' })
                                   );
 
-                                  // Apply filters based on balance
-                                  data = data.filter((c: any) => {
+                                  const filtered = sorted.filter((c) => {
                                     const balance = getConfrontoCalc(c).diferenca;
-
                                     if (exportFilter === "positivado") return balance > 0;
                                     if (exportFilter === "negativado") return balance < 0;
                                     if (exportFilter === "batendo") return balance === 0;
@@ -4398,29 +4398,56 @@ function DashboardPage() {
                                     return true;
                                   });
 
-                                  const rows = data.map((c: any) => {
-                                    const k = getConfrontoCalc(c);
-                                    return `<tr><td>${c.produto}</td><td>${c.descricao}</td><td>${k.qtdFisica}</td><td>${k.qtdSistema}</td><td>${k.diferenca}</td></tr>`;
-                                  }).join('');
+                                  const baMapLocal = new Map<string, number>();
+                                  (baRawList || []).forEach((item: Record<string, unknown>) => {
+                                    const rawSku = String(item.Produto || item.Código || item.Codigo || "").trim().toUpperCase();
+                                    const sku = normalizeSku(rawSku);
+                                    if (sku) baMapLocal.set(sku, (baMapLocal.get(sku) || 0) + Number(item.Quantidade || item.quantidade || 0));
+                                  });
 
-                                  const xls = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>Confronto</title><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Confronto</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head><body><table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd Física</th><th>Qtd Sistema</th><th>Saldo</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
-                                  const blob = new Blob([xls], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-                                  const url = URL.createObjectURL(blob);
-                                  const a = document.createElement('a');
-                                  a.href = url;
-                                  a.download = `confronto_${typeLabel}_${filterLabel}_${new Date().toISOString().slice(0, 10)}.xls`;
-                                  a.click();
-                                  URL.revokeObjectURL(url);
+                                  const excelRows: ConfrontoExcelRowInput[] = filtered.map((c) => {
+                                    const prodStr = String(c.produto || "");
+                                    const skuNormal = normalizeSku(prodStr);
+                                    const k = getConfrontoCalc(c);
+                                    const itemAdjustments =
+                                      confrontoType === "fisico_x_a501"
+                                        ? (ajustesConfronto as AjusteManal[]).filter((a) => normalizeSku(a.produto) === skuNormal)
+                                        : [];
+                                    const baQty = confrontoType === "fisico_x_a501" ? (baMapLocal.get(skuNormal) || 0) : 0;
+                                    let motivo = itemAdjustments.map((a) => a.motivo).filter(Boolean).join("; ");
+                                    if (baQty > 0) motivo = motivo ? `${motivo}; Estoque BA: ${baQty} un.` : `Estoque BA: ${baQty} un.`;
+
+                                    return {
+                                      produto: prodStr,
+                                      descricao: String(c.descricao || "-"),
+                                      qtdFisica: k.qtdFisica,
+                                      qtdSistema: k.qtdSistema,
+                                      diferenca: k.diferenca,
+                                      qtdRetrabalho: k.mapRetrab,
+                                      reservaAberta: k.resAberta,
+                                      ajusteManual: k.ajusteSoma,
+                                      motivoAjuste: motivo,
+                                    };
+                                  });
+
+                                  const ok = exportG300ConfrontoToExcel({
+                                    confrontoType,
+                                    filterLabel: exportFilter,
+                                    rows: excelRows,
+                                    hideZeroRows: true,
+                                    hideZeroBalance: exportFilter !== "batendo",
+                                  });
+                                  if (!ok) alert("Nenhum registro encontrado para exportar.");
                                   setShowAjustesMenu(false);
                                 }}
                                 className="w-full flex items-center justify-between px-4 py-3 rounded-2xl hover:bg-white dark:hover:bg-slate-800 transition-colors group text-left"
                               >
                                 <div className="flex items-center gap-3">
                                   <div className="h-8 w-8 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform">
-                                    <Download size={14} />
+                                    <FileSpreadsheet size={14} />
                                   </div>
                                   <div>
-                                    <p className="text-xs font-normal text-slate-700 dark:text-slate-200 leading-none mb-1">Exportar Excel</p>
+                                    <p className="text-xs font-normal text-slate-700 dark:text-slate-200 leading-none mb-1">Exportar Excel (.xlsx)</p>
                                     <p className="text-[9px] font-medium text-slate-400 uppercase tracking-wider">{confrontoType === 'fisico_x_a501' ? 'Físico vs Sistema' : 'A501 vs G501'}</p>
                                   </div>
                                 </div>
@@ -4506,6 +4533,28 @@ function DashboardPage() {
                                   <div>
                                     <p className="text-xs font-normal text-slate-700 dark:text-slate-200 leading-none mb-1">Importar Ajustes</p>
                                     <p className="text-[9px] font-medium text-slate-400 uppercase tracking-wider">Colar código compartilhado</p>
+                                  </div>
+                                </div>
+                              </button>
+                            )}
+
+                            {/* Mapeamento Inteiro Excel (2 planilhas: Detalhado + Por Código) */}
+                            {topTab !== 'confrontos' && topTab !== 'relatorio_recebimento' && (
+                              <button
+                                onClick={async () => {
+                                  const ok = await exportG300MapeamentoCompletoToExcel(effectiveData);
+                                  if (!ok) alert("Nenhum item encontrado no mapeamento para exportar.");
+                                  setShowAjustesMenu(false);
+                                }}
+                                className="w-full flex items-center justify-between px-4 py-3 rounded-2xl hover:bg-white dark:hover:bg-slate-800 transition-colors group text-left"
+                              >
+                                <div className="flex items-center gap-3">
+                                  <div className="h-8 w-8 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform">
+                                    <FileSpreadsheet size={14} />
+                                  </div>
+                                  <div>
+                                    <p className="text-xs font-normal text-slate-700 dark:text-slate-200 leading-none mb-1">Excel Mapeamento Inteiro</p>
+                                    <p className="text-[9px] font-medium text-slate-400 uppercase tracking-wider">2 abas: Completo + Por Código</p>
                                   </div>
                                 </div>
                               </button>
@@ -5467,6 +5516,75 @@ function DashboardPage() {
                       >
                         <Printer size={14} className="md:w-4 md:h-4" />
                         <span className="text-[10px] md:text-xs font-semibold uppercase tracking-widest hidden md:inline">Imprimir Mapa</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          import("@/lib/workspaceExcelExport").then(({ downloadWorkspaceExcelFromEntries }) => {
+                            const mappedItems = (positionDetail.products || []).map((p: any) => ({
+                              id: String(p.id || Math.random()),
+                              mapeamentoId: selectedPosition || '',
+                              posicao: selectedPosition || '',
+                              nivel: Number(p.nivel) || 1,
+                              profundidade: Number(p.profundidade) || 1,
+                              sku: String(p.produto || p.sku || ''),
+                              descricao: String(p.descricao || ''),
+                              quantidade: Number(p.quantidade) || 0,
+                              idPalete: p.id_palete || undefined,
+                              customValues: { classificacao: p.classificacao, isAvaria: p.isAvaria, tipoAvaria: p.tipoAvaria, observacao: p.observacao },
+                              criadoEm: new Date().toISOString(),
+                              atualizadoEm: new Date().toISOString(),
+                            }));
+
+                            const posEntries = [{
+                              entryKey: selectedPosition || 'pos',
+                              object: { id: selectedPosition, type: 'drive_in', label: selectedPosition, x: 0, y: 0, width: 100, height: 100, rotation: 0, props: { code: selectedPosition, label: selectedPosition, levels: positionDetail.level_count, depth: Math.ceil(positionDetail.capacidade / (positionDetail.level_count || 4)) } } as any,
+                              objectDisplayName: selectedPosition || 'Posição',
+                              isCompartment: false,
+                              channel: null,
+                              channelTitle: selectedPosition || 'Posição',
+                              levels: positionDetail.level_count,
+                              depths: Math.ceil(positionDetail.capacidade / (positionDetail.level_count || 4)),
+                              capacity: positionDetail.capacidade,
+                              levelLabels: Array.from({ length: positionDetail.level_count }, (_, i) => String(i)),
+                              depthLabels: Array.from({ length: Math.ceil(positionDetail.capacidade / (positionDetail.level_count || 4)) }, (_, i) => String(i + 1)),
+                              system: undefined,
+                              isBlocked: false,
+                              items: mappedItems,
+                              occupiedSlotsCount: positionDetail.occupied,
+                              totalUnits: positionDetail.products.reduce((s: number, p: any) => s + (Number(p.quantidade) || 0), 0),
+                              palletCount: positionDetail.occupied,
+                            }];
+                            const skuMap = new Map();
+                            positionDetail.products.forEach((p: any) => {
+                              const sku = normalizeSku(p.produto || p.sku);
+                              if (!sku) return;
+                              let r = skuMap.get(sku);
+                              if (!r) {
+                                r = { sku, descricao: p.descricao || '-', totalUnits: 0, palletCount: 0, positionsCount: 1, originBalance: null, locations: [selectedPosition] };
+                                skuMap.set(sku, r);
+                              }
+                              r.totalUnits += Number(p.quantidade) || 0;
+                              r.palletCount += 1;
+                            });
+                            const skuSummary = Array.from(skuMap.values());
+                            const totalUn = positionDetail.products.reduce((s: number, p: any) => s + (Number(p.quantidade) || 0), 0);
+                            downloadWorkspaceExcelFromEntries({
+                              workspaceName: `g300_${selectedPosition}`,
+                              entries: posEntries,
+                              skuSummaryRows: skuSummary,
+                              totalUnits: totalUn,
+                              totalPallets: positionDetail.occupied,
+                              totalOrigin: 0,
+                              hasControlledOrigin: false,
+                            });
+                          });
+                        }}
+                        title="Exportar para Excel (.xlsx)"
+                        className="h-8 w-8 md:h-12 md:px-5 md:w-auto md:px-5 rounded-lg md:rounded-2xl flex items-center justify-center gap-2 transition-all border bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 cursor-pointer"
+                      >
+                        <FileSpreadsheet size={14} className="md:w-4 md:h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-[10px] md:text-xs font-semibold uppercase tracking-widest hidden md:inline">Exportar Excel</span>
                       </button>
 
                       {!!user && (

@@ -19,6 +19,12 @@ import DriveTunnelPositionsViewer from "./DriveTunnelPositionsViewer"
 import ObjectDimensionConfigSection from "./ObjectDimensionConfigSection"
 import { useSystemStore } from "../Systems/useSystemStore"
 import { findSystemByRef, isOpenSystem } from "@/lib/systemVisuals"
+import { getLocalItems } from "@/lib/mapeamentosStorage"
+import {
+  filterItemsForDriveChannel,
+  getChannelOccupiedSlots,
+  parsePositionKeyParts,
+} from "@/lib/driveOccupancy"
 
 interface DriveOperationalCardProps {
   selectedObject: MapObject
@@ -145,6 +151,32 @@ export default function DriveOperationalCard({
   const objectDepthConfig: DimensionConfig =
     (props.depthConfig as DimensionConfig) || depthConfig
 
+  const [itemsTick, setItemsTick] = useState(0)
+  const [dimensionGuardError, setDimensionGuardError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const bump = () => setItemsTick((t) => t + 1)
+    window.addEventListener("storage", bump)
+    window.addEventListener("nexus:items-updated", bump)
+    return () => {
+      window.removeEventListener("storage", bump)
+      window.removeEventListener("nexus:items-updated", bump)
+    }
+  }, [])
+
+  const allLocalItems = useMemo(() => {
+    void itemsTick
+    return getLocalItems()
+  }, [itemsTick])
+
+  const objectActiveItems = useMemo(() => {
+    return allLocalItems.filter((it) => {
+      if ((Number(it.quantidade) || 0) <= 0) return false
+      const parsed = parsePositionKeyParts(it.mapeamentoId, workspaceId)
+      return parsed.objectId === selectedObject.id
+    })
+  }, [allLocalItems, selectedObject.id, workspaceId])
+
   // Canais de Armazenagem do Drive-In
   const channels: StorageChannel[] = useMemo(() => {
     return ensureDriveChannels(selectedObject)
@@ -185,51 +217,6 @@ export default function DriveOperationalCard({
 
   const handleUpdateChannelName = (channelId: string, newName: string) => {
     handleUpdateChannelProp(channelId, { name: newName })
-  }
-
-  // Alterna colocação de palete de teste na posição de um canal
-  const handleToggleSlotPallet = (channelId: string, lvl: number, dep: number) => {
-    const chan = channels.find((c) => c.id === channelId)
-    if (!chan) return
-    const occupied = chan.occupiedPositions || []
-    const exists = occupied.some((p) => p.level === lvl && p.depth === dep)
-    const updatedPositions = exists
-      ? occupied.filter((p) => !(p.level === lvl && p.depth === dep))
-      : [...occupied, { level: lvl, depth: dep, palletModelId: chan.palletModelId || palletModelId }]
-    handleUpdateChannelProp(channelId, {
-      occupiedPositions: updatedPositions,
-      occupancy: updatedPositions.length,
-    })
-  }
-
-  // Simulação rápida de preenchimento (ex: 50% ou 100%)
-  const handleFillChannelQuick = (channelId: string, ratio: number = 0.5) => {
-    const chan = channels.find((c) => c.id === channelId)
-    if (!chan) return
-    const totalSlots = levels * depth
-    const slotsToFill = Math.max(1, Math.round(totalSlots * ratio))
-    const newPositions: Array<{ level: number; depth: number }> = []
-
-    let count = 0
-    // Preenche a partir do fundo (P1, P2...) nos níveis inferiores
-    for (let l = 1; l <= levels && count < slotsToFill; l++) {
-      for (let d = 1; d <= depth && count < slotsToFill; d++) {
-        newPositions.push({ level: l, depth: d })
-        count++
-      }
-    }
-    handleUpdateChannelProp(channelId, {
-      occupiedPositions: newPositions,
-      occupancy: newPositions.length,
-    })
-  }
-
-  // Limpa paletes de teste de um canal
-  const handleClearChannelTest = (channelId: string) => {
-    handleUpdateChannelProp(channelId, {
-      occupiedPositions: [],
-      occupancy: 0,
-    })
   }
 
   const syncChannelSystemMembership = (updatedChannels: StorageChannel[], nextDriveRef: string = stockSystemRef) => {
@@ -313,12 +300,32 @@ export default function DriveOperationalCard({
 
   const handleUpdateLevels = (newLevels: number) => {
     const val = Math.max(1, newLevels)
+    if (val < levels) {
+      const blocking = objectActiveItems.filter((it) => (Number(it.nivel) || 0) > val)
+      if (blocking.length > 0) {
+        setDimensionGuardError(
+          `Não é possível reduzir para ${val} níveis: existem ${blocking.length} posição(ões) ocupada(s) acima do nível ${val}.`
+        )
+        return
+      }
+    }
+    setDimensionGuardError(null)
     onUpdateProp("levels", val)
     onUpdateProp("capacity", val * depth * lanes)
   }
 
   const handleUpdateDepth = (newDepth: number) => {
     const val = Math.max(1, newDepth)
+    if (val < depth) {
+      const blocking = objectActiveItems.filter((it) => (Number(it.profundidade) || 0) > val)
+      if (blocking.length > 0) {
+        setDimensionGuardError(
+          `Não é possível reduzir para ${val} profundidades: existem ${blocking.length} posição(ões) ocupada(s) além da profundidade ${val}.`
+        )
+        return
+      }
+    }
+    setDimensionGuardError(null)
     onUpdateProp("depth", val)
     onUpdateProp("capacity", levels * val * lanes)
     applyDriveGeometry(val, lanes, palletModelId)
@@ -326,6 +333,22 @@ export default function DriveOperationalCard({
 
   const handleUpdateLanes = (newLanes: number) => {
     const val = Math.max(1, newLanes)
+    if (val < lanes) {
+      const removedChannels = channels.filter((c) => c.laneIndex > val)
+      const objLabel = String(selectedObject.label || selectedObject.props?.label || selectedObject.props?.code || "").trim()
+      const occupiedRemoved = removedChannels.filter(
+        (c) => filterItemsForDriveChannel(objectActiveItems, c, channels, objLabel).length > 0
+      )
+      if (occupiedRemoved.length > 0) {
+        setDimensionGuardError(
+          `Não é possível reduzir para ${val} vãos: o(s) canal(is) ${occupiedRemoved
+            .map((c) => c.name || c.code)
+            .join(", ")} possui(em) paletes ativos.`
+        )
+        return
+      }
+    }
+    setDimensionGuardError(null)
     onUpdateProp("lanes", val)
     onUpdateProp("capacity", levels * depth * val)
     applyDriveGeometry(depth, val, palletModelId)
@@ -571,6 +594,19 @@ export default function DriveOperationalCard({
           </div>
         </div>
 
+        {dimensionGuardError && (
+          <div className="p-2 rounded bg-red-950/70 border border-red-700/60 text-[10px] text-red-200 flex items-center justify-between gap-2">
+            <span>{dimensionGuardError}</span>
+            <button
+              type="button"
+              onClick={() => setDimensionGuardError(null)}
+              className="text-red-300 hover:text-white font-bold px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* Pallet de Referência */}
         <div className="pt-1.5 space-y-1">
           <div className="flex items-center justify-between">
@@ -611,43 +647,8 @@ export default function DriveOperationalCard({
         </div>
 
         <p className="text-[10px] text-slate-400 leading-tight">
-          Cada canal possui controle de preenchimento e simulador de paletes individual:
+          Cada canal possui código único global e exibe a ocupação real calculada diretamente das posições ativas:
         </p>
-
-        {/* ── Painel de Ação Rápida de Teste de Preenchimento ── */}
-        <div className="p-2 bg-gradient-to-r from-amber-950/50 to-blue-950/50 rounded-lg border border-amber-500/40 flex items-center justify-between gap-2 shadow-sm">
-          <div>
-            <span className="text-[10px] font-bold text-amber-300 flex items-center gap-1">
-              <span>🧪</span>
-              <span>Simulador de Paletes (2D & 3D)</span>
-            </span>
-            <span className="text-[9px] text-slate-400 block">
-              Aloca paletes de teste para conferir na cena 2D e 3D
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (channels.length > 0) handleToggleSlotPallet(channels[0].id, 1, 1)
-              }}
-              className="px-2 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded text-[10px] shadow transition-colors"
-              title="Colocar palete no Vão 1 (Nível 1, Profundidade 1)"
-            >
-              + Palete (Vão 1)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                channels.forEach((c) => handleFillChannelQuick(c.id, 0.5))
-              }}
-              className="px-2 py-1 bg-blue-900 hover:bg-blue-800 text-blue-200 font-bold rounded text-[10px] border border-blue-700 transition-colors"
-              title="Preenche 50% dos slots de todos os canais"
-            >
-              Simular 50%
-            </button>
-          </div>
-        </div>
 
         <div className="space-y-2">
           {channels.map((chan) => {
@@ -660,7 +661,14 @@ export default function DriveOperationalCard({
               : chan.stockSystemRef ?? stockSystemRef
             const resolvedChanSys = findSystemByRef(chanSys, systems)
             const isChanOpenSys = isOpenSystem(resolvedChanSys)
-            const occupiedCount = chan.occupiedPositions?.length || 0
+            const realOccupiedSlots = getChannelOccupiedSlots(
+              selectedObject,
+              chan,
+              channels,
+              objectActiveItems,
+              false
+            )
+            const occupiedCount = realOccupiedSlots.length
 
             return (
               <div
@@ -891,22 +899,19 @@ export default function DriveOperationalCard({
                       )}
                     </div>
 
-                    {/* ── 🧪 TESTE DE PREENCHIMENTO VISUAL (2D & 3D) ── */}
-                    <div className="bg-amber-950/20 p-2 rounded border border-amber-500/30 space-y-2">
+                    {/* ── OCUPAÇÃO REAL DAS POSIÇÕES (2D & 3D) ── */}
+                    <div className="bg-slate-950/60 p-2 rounded border border-slate-800 space-y-2">
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs">🧪</span>
-                          <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wide">
-                            Teste de Preenchimento (2D & 3D)
-                          </span>
-                        </div>
+                        <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wide">
+                          Ocupação Real das Posições
+                        </span>
                         <span className="text-[9px] font-mono text-amber-400">
                           {occupiedCount}/{levels * depth} ocupados
                         </span>
                       </div>
 
                       <p className="text-[9px] text-slate-400 leading-tight">
-                        Clique nas posições abaixo para alocar/remover paletes de teste. Eles aparecerão instantaneamente no mapa 2D e no motor 3D:
+                        Visualização em tempo real vinculada às ocupações ativas (movimentações são feitas no Modo Visualizador).
                       </p>
 
                       {/* Grade Visual dos Slots: Níveis (de cima para baixo N4..N1) x Profundidades (P1..P4) */}
@@ -927,57 +932,28 @@ export default function DriveOperationalCard({
                               <div className="grid grid-flow-col auto-cols-fr gap-1 flex-1">
                                 {Array.from({ length: depth }, (_, dIdx) => {
                                   const depNum = dIdx + 1
-                                  const isOccupied = (chan.occupiedPositions || []).some(
+                                  const isOccupied = realOccupiedSlots.some(
                                     (p) => p.level === lvlNum && p.depth === depNum
                                   )
 
                                   return (
-                                    <button
+                                    <div
                                       key={depNum}
-                                      type="button"
-                                      onClick={() => handleToggleSlotPallet(chan.id, lvlNum, depNum)}
-                                      className={`h-6 rounded text-[8px] font-mono font-bold transition-all flex items-center justify-center gap-0.5 border ${
+                                      className={`h-6 rounded text-[8px] font-mono font-bold flex items-center justify-center gap-0.5 border ${
                                         isOccupied
                                           ? "bg-amber-500 border-amber-400 text-slate-950 shadow-md ring-1 ring-amber-300"
-                                          : "bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-600 hover:text-slate-300"
+                                          : "bg-slate-900 border-slate-800 text-slate-500"
                                       }`}
-                                      title={`Nível ${lvlNum} (${isFloorLevel ? "Piso" : "Trilho Aéreo"}) · Profundidade ${depNum} (${isOccupied ? "Ocupado com Palete - clique para remover" : "Vazio - clique para alocar palete"})`}
+                                      title={`Nível ${lvlNum} (${isFloorLevel ? "Piso" : "Trilho Aéreo"}) · Profundidade ${depNum} (${isOccupied ? "Ocupado com estoque real" : "Vazio"})`}
                                     >
                                       {isOccupied ? "📦" : `P${depNum}`}
-                                    </button>
+                                    </div>
                                   )
                                 })}
                               </div>
                             </div>
                           )
                         })}
-                      </div>
-
-                      {/* Botões Rápidos de Simulação */}
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSlotPallet(chan.id, 1, 1)}
-                          className="flex-1 py-1 px-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[9px] font-semibold text-amber-300 transition-colors"
-                          title="Aloca um palete teste repousando diretamente no chão do armazém (Nível 1, Vão 1)"
-                        >
-                          +1 Palete N1 (Piso)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleFillChannelQuick(chan.id, 0.5)}
-                          className="flex-1 py-1 px-1.5 rounded bg-blue-950 hover:bg-blue-900 border border-blue-700/50 text-[9px] font-semibold text-blue-300 transition-colors"
-                        >
-                          Simular 50%
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleClearChannelTest(chan.id)}
-                          className="py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[9px] font-semibold text-slate-400 hover:text-white transition-colors"
-                          title="Limpar paletes deste canal"
-                        >
-                          Limpar
-                        </button>
                       </div>
                     </div>
                   </div>

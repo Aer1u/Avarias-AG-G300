@@ -117,7 +117,6 @@ export function generateMassDrives(config: MassGeneratorConfig): MapObject[] {
             capacity,
             positions: Math.ceil(capacity / 4),
             levels: 4,
-            currentOccupancy: Math.floor(Math.random() * (capacity + 1)), // ocupação simulada
             status: "operacional", // "operacional" | "bloqueado" | "manutencao"
             lanes: 1,
             depth: Math.ceil(capacity / 4),
@@ -206,7 +205,6 @@ export function parseCsvDrives(
         capacity,
         positions: Math.ceil(capacity / 4),
         levels: 4,
-        currentOccupancy: 0,
         status: "operacional",
         lanes: 1,
         depth: Math.ceil(capacity / 4),

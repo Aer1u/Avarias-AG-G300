@@ -78,6 +78,32 @@ function getStorageDisplayName(obj: MapObject): string {
   return String(obj.props?.label || obj.label || obj.props?.code || obj.id).trim()
 }
 
+function getDriveTechnicalName(obj: MapObject): string {
+  return String(
+    obj.props?.code ||
+      obj.props?.identifier ||
+      obj.props?.label ||
+      obj.label ||
+      obj.id
+  ).trim()
+}
+
+function formatDriveChannelConcat(
+  obj: MapObject,
+  channel: StorageChannel | null,
+  fallbackChannelTitle?: string
+): string {
+  const techName = getDriveTechnicalName(obj)
+  if (!channel) return techName
+  const rawChanName = String(channel.name || channel.code || "").trim()
+  const fallback = String(fallbackChannelTitle || "").trim()
+  const chanName = rawChanName || (fallback && fallback !== techName ? fallback : "")
+  if (!chanName || chanName.toUpperCase() === techName.toUpperCase()) {
+    return techName
+  }
+  return `${techName} - ${chanName}`
+}
+
 function countPalletsInItems(items: MapeamentoItem[], isCompartment: boolean): number {
   if (items.length === 0) return 0
   if (isCompartment) {
@@ -143,15 +169,26 @@ export function downloadWorkspaceExcelFromEntries({
 
   // ── Aba 1: Mapeamento Detalhado (por item / palete / nível / profundidade) ──
   const detailedRows: Record<string, string | number>[] = []
+  const locationsBySku = new Map<string, Set<string>>()
 
   entries.forEach((entry) => {
     const sysLabel = entry.system ? `${entry.system.code} — ${entry.system.name}` : "Livre"
     const statusCanal = entry.isBlocked ? "Bloqueado" : "Liberado"
-    const canalNome = entry.channel?.name || entry.channelTitle
+    const driveTechName = getDriveTechnicalName(entry.object)
+    const canalNome = entry.isCompartment
+      ? "-"
+      : entry.channel?.name || entry.channelTitle
     const canalCodigo = entry.channel?.code || "-"
+    const driveCanalConcat = formatDriveChannelConcat(
+      entry.object,
+      entry.channel,
+      entry.channelTitle
+    )
 
     if (entry.items.length === 0) {
       detailedRows.push({
+        "Posição (Drive + Canal)": driveCanalConcat,
+        "Código Técnico Drive": driveTechName,
         Estrutura: entry.objectDisplayName,
         Canal: canalNome,
         "Código Canal": canalCodigo,
@@ -194,7 +231,20 @@ export function downloadWorkspaceExcelFromEntries({
       const obs =
         typeof it.customValues?.observacao === "string" ? it.customValues.observacao : "-"
 
+      if (sku !== "SEM SKU" && (Number(it.quantidade) || 0) > 0) {
+        if (!locationsBySku.has(sku)) locationsBySku.set(sku, new Set<string>())
+        locationsBySku
+          .get(sku)!
+          .add(
+            entry.isCompartment
+              ? driveCanalConcat
+              : `${driveCanalConcat} (N${lvlLabel}/P${profLabel})`
+          )
+      }
+
       detailedRows.push({
+        "Posição (Drive + Canal)": driveCanalConcat,
+        "Código Técnico Drive": driveTechName,
         Estrutura: entry.objectDisplayName,
         Canal: canalNome,
         "Código Canal": canalCodigo,
@@ -217,6 +267,12 @@ export function downloadWorkspaceExcelFromEntries({
 
   // ── Aba 2: Resumo Consolidado por SKU ──
   const skuRows: Record<string, string | number>[] = skuSummaryRows.map((row) => {
+    const concatLocs = locationsBySku.get(normalizeSku(row.sku))
+    const enderecos =
+      concatLocs && concatLocs.size > 0
+        ? Array.from(concatLocs).sort()
+        : row.locations
+
     const base: Record<string, string | number> = {
       SKU: row.sku,
       Descrição: row.descricao || "-",
@@ -229,7 +285,7 @@ export function downloadWorkspaceExcelFromEntries({
       base["Saldo Origem / Chão (UN)"] = originQty
       base["Saldo Total Sistema (UN)"] = row.totalUnits + originQty
     }
-    base["Endereços"] = row.locations.join(", ")
+    base["Endereços"] = enderecos.join(", ")
     return base
   })
 
@@ -258,10 +314,18 @@ export function downloadWorkspaceExcelFromEntries({
       entry.capacity > 0
         ? Math.round((entry.occupiedSlotsCount / entry.capacity) * 100)
         : 0
+    const driveTechName = getDriveTechnicalName(entry.object)
+    const driveCanalConcat = formatDriveChannelConcat(
+      entry.object,
+      entry.channel,
+      entry.channelTitle
+    )
 
     return {
+      "Posição (Drive + Canal)": driveCanalConcat,
+      "Código Técnico Drive": driveTechName,
       Estrutura: entry.objectDisplayName,
-      Canal: entry.channel?.name || entry.channelTitle,
+      Canal: entry.isCompartment ? "-" : entry.channel?.name || entry.channelTitle,
       "Código Canal": entry.channel?.code || "-",
       Tipo: entry.isCompartment ? "Espaço Aberto" : "Drive / Porta-Paletes",
       Sistema: entry.system ? `${entry.system.code} — ${entry.system.name}` : "Livre",

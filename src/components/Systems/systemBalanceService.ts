@@ -714,6 +714,13 @@ export function moveSkuBetweenSystemPositions(params: {
     }
   }
 
+  const cleanTargetCustom = { ...(sourceItem.customValues || {}) }
+  delete cleanTargetCustom.wms_id_palete
+  delete cleanTargetCustom.wms_codigo_palete
+  delete cleanTargetCustom.wms_id_ocupacao
+  delete cleanTargetCustom.wms_id_posicao
+  delete cleanTargetCustom.wms_endereco
+
   const newTargetItem: MapeamentoItem = {
     id: `item_mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     mapeamentoId: toKey,
@@ -724,7 +731,7 @@ export function moveSkuBetweenSystemPositions(params: {
     descricao: sourceItem.descricao || "Item Movimentado",
     quantidade: quantityToMove,
     idPalete: preservePalletId && quantityToMove === availableInSource ? sourceItem.idPalete : undefined,
-    customValues: { ...(sourceItem.customValues || {}) },
+    customValues: cleanTargetCustom,
     criadoEm: now,
     atualizadoEm: now,
   }
@@ -895,20 +902,28 @@ export function movePalletGroupBetweenSystemPositions(params: {
     (it) => !(it.mapeamentoId === fromKey && sourceIds.has(it.id))
   )
 
-  const movedItems: MapeamentoItem[] = foundSourceItems.map((src, idx) => ({
-    ...src,
-    id: `item_mov_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-    mapeamentoId: toKey,
-    posicao: persistedPosicao,
-    nivel: normalizedLevel,
-    profundidade: normalizedDepth,
-    sku: normalizeSku(src.sku),
-    quantidade: Number(src.quantidade) || 0,
-    idPalete: targetPalletId,
-    customValues: { ...(src.customValues || {}) },
-    criadoEm: src.criadoEm || now,
-    atualizadoEm: now,
-  }))
+  const movedItems: MapeamentoItem[] = foundSourceItems.map((src, idx) => {
+    const cleanCustom = { ...(src.customValues || {}) }
+    delete cleanCustom.wms_id_palete
+    delete cleanCustom.wms_codigo_palete
+    delete cleanCustom.wms_id_ocupacao
+    delete cleanCustom.wms_id_posicao
+    delete cleanCustom.wms_endereco
+    return {
+      ...src,
+      id: `item_mov_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      mapeamentoId: toKey,
+      posicao: persistedPosicao,
+      nivel: normalizedLevel,
+      profundidade: normalizedDepth,
+      sku: normalizeSku(src.sku),
+      quantidade: Number(src.quantidade) || 0,
+      idPalete: targetPalletId,
+      customValues: cleanCustom,
+      criadoEm: src.criadoEm || now,
+      atualizadoEm: now,
+    }
+  })
 
   const updatedAll = [...remainingAll, ...movedItems]
   saveLocalItems(updatedAll)

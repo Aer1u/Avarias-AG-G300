@@ -126,7 +126,7 @@ export function resolveSpatialContainment(objects: MapObject[]): {
 export function ensureDriveChannels(drive: MapObject): StorageChannel[] {
   if (drive.type === "compartment") return []
   const props = drive.props || {}
-  const driveCode = String(props.code || drive.label || drive.id.slice(0, 8))
+  const driveCode = String(props.code || drive.label || drive.id.slice(0, 8)).trim()
   const lanes = Math.max(1, Number(props.lanes || 1))
   const levels = Math.max(1, Number(props.levels || 4))
   const depth = Math.max(1, Number(props.depth || 4))
@@ -139,24 +139,29 @@ export function ensureDriveChannels(drive: MapObject): StorageChannel[] {
   const channels: StorageChannel[] = []
 
   for (let i = 1; i <= lanes; i++) {
-    const defaultCode = `${driveCode}-C${String(i).padStart(2, "0")}`
+    const canonicalCode = `${driveCode}-C${String(i).padStart(2, "0")}`
     const existing = existingChannels.find((c) => c.laneIndex === i)
 
     if (existing) {
       channels.push({
         ...existing,
+        id: `chan_${drive.id}_${i}`,
+        code: canonicalCode,
+        driveId: drive.id,
+        laneIndex: i,
         levels,
         depth,
         capacity: levels * depth,
+        occupancy: 0,
         palletModelId,
         stockControlMode: existing.stockControlMode,
         stockSystemRef: existing.stockSystemRef,
-        occupiedPositions: existing.occupiedPositions || [],
+        occupiedPositions: [],
       })
     } else {
       channels.push({
         id: `chan_${drive.id}_${i}`,
-        code: defaultCode,
+        code: canonicalCode,
         name: `Canal ${i}`,
         driveId: drive.id,
         laneIndex: i,

@@ -39,9 +39,11 @@ import {
   GitMerge,
   Trash2,
   Plus,
+  FileSpreadsheet,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { supabase } from "@/lib/supabase"
+import { exportG300MapeamentoCompletoToExcel } from "@/lib/g300ExcelExport"
 import { syncManager, ConnectionStatus } from "@/lib/syncManager"
 import {
   ClassificacaoPalete,
@@ -853,6 +855,26 @@ export function MapeamentoTab({
                         className="absolute right-0 top-[120%] z-50 origin-top-right"
                       >
                         <div className="flex flex-col gap-2 p-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl min-w-[240px]">
+                          <button
+                            onClick={async () => {
+                              const ok = await exportG300MapeamentoCompletoToExcel(effectiveData)
+                              if (!ok) alert("Nenhum item encontrado no mapeamento para exportar.")
+                              setMapMenuOpen(false)
+                            }}
+                            className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all group"
+                            title="Exportar mapeamento completo em Excel (.xlsx)"
+                          >
+                            <div className="h-8 w-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+                              <FileSpreadsheet size={16} />
+                            </div>
+                            <div className="flex flex-col items-start text-left">
+                              <span className="text-[11px] font-semibold uppercase tracking-tight">
+                                Exportar Excel Completo
+                              </span>
+                              <span className="text-[9px] font-medium opacity-60">2 abas: Completo + Por Código</span>
+                            </div>
+                          </button>
+
                           <button
                             onClick={() => {
                               handleExportMap("all")

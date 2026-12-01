@@ -13,6 +13,11 @@
 import { supabase } from "./supabase"
 import { getLocalItems, saveLocalItems, type MapeamentoItem } from "./mapeamentosStorage"
 import { DEFAULT_WORKSPACE_UUID, UUID_REGEX, toWorkspaceUuid } from "./workspaceUuid"
+import {
+  hydrateWmsItemsFromRelationalDb,
+  isRelationalWmsAvailable,
+  syncWmsPositionSnapshot,
+} from "./wmsRepository"
 import type { BusinessSystem } from "@/components/Systems/types"
 
 export const ITEMS_ANCHOR_CODE = "__NEXUS_WS_ITEMS__"
@@ -181,6 +186,14 @@ export function persistPositionItemsToSupabase(
 
         const parsed = parseKeyParts(mapeamentoId, workspaceHint)
         const storageObjectId = parsed.objectId || mapeamentoId
+
+        // Quando tabelas relacionais wms_* estão ativas, grava diretamente em wms_paletes / wms_ocupacoes / wms_movimentacoes
+        await syncWmsPositionSnapshot({
+          workspaceId: parsed.workspaceId || workspaceHint || wsUuid,
+          legacyObjectId: storageObjectId,
+          systemId: parsed.systemId || null,
+          items: snapshot,
+        })
 
         const { data: existingRows, error: findErr } = await supabase
           .from("universal_records")
@@ -355,6 +368,11 @@ export async function hydrateSystemItemsFromSupabase(system: BusinessSystem): Pr
   const prefix = `sys_${system.id}_`
 
   try {
+    if (await isRelationalWmsAvailable()) {
+      const ok = await hydrateWmsItemsFromRelationalDb(system.workspaceId || wsUuid)
+      if (ok) return
+    }
+
     const { data: anchor } = await supabase
       .from("business_systems")
       .select("id")
@@ -390,6 +408,11 @@ export async function hydrateWorkspaceItemsFromSupabase(workspaceId: string): Pr
   const wsUuid = toWorkspaceUuid(workspaceId)
 
   try {
+    if (await isRelationalWmsAvailable()) {
+      const ok = await hydrateWmsItemsFromRelationalDb(workspaceId)
+      if (ok) return
+    }
+
     const { data: anchor } = await supabase
       .from("business_systems")
       .select("id")
@@ -447,6 +470,11 @@ export async function hydratePositionKeyFromSupabase(
   if (!mapeamentoId || !isWorkspacePositionKey(mapeamentoId)) return
   try {
     const wsUuid = await resolveWorkspaceUuidForKey(mapeamentoId, workspaceHint)
+    if (await isRelationalWmsAvailable()) {
+      const ok = await hydrateWmsItemsFromRelationalDb(workspaceHint || wsUuid)
+      if (ok) return
+    }
+
     const { data: anchor } = await supabase
       .from("business_systems")
       .select("id")

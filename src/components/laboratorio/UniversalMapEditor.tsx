@@ -69,6 +69,10 @@ import {
   applyNonOriginPositionChange,
   getSystemPositionKey,
 } from "../Systems/systemBalanceService"
+import {
+  generateUniqueObjectCode,
+  sanitizeWorkspaceObjects,
+} from "@/lib/wmsRepository"
 
 // ── Dados Iniciais: Hierarquia Configurável ───────────────────
 const INITIAL_HIERARCHY: HierarchyLevel[] = [
@@ -388,6 +392,7 @@ export default function UniversalMapEditor({
 
   // ── Workspace: estado de save & hidratação ────────────────────
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle")
+  const [editorNotice, setEditorNotice] = useState<string | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hasHydratedRef = useRef(false)
   const skipNextAutoSaveRef = useRef(false)
@@ -420,10 +425,10 @@ export default function UniversalMapEditor({
             const parsed = JSON.parse(ws.mapData)
             if (Array.isArray(parsed)) {
               skipNextAutoSaveRef.current = true
-              resetHistory(parsed)
+              resetHistory(sanitizeWorkspaceObjects(parsed))
             } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.objects)) {
               skipNextAutoSaveRef.current = true
-              resetHistory(parsed.objects)
+              resetHistory(sanitizeWorkspaceObjects(parsed.objects))
               if (parsed.levelsConfig) setLevelsConfig(parsed.levelsConfig)
               if (parsed.depthConfig) setDepthConfig(parsed.depthConfig)
               if (parsed.modelDefaults && typeof parsed.modelDefaults === "object") {
@@ -450,7 +455,7 @@ export default function UniversalMapEditor({
   const serializeMapPayload = useCallback(() => {
     return JSON.stringify({
       version: 2,
-      objects,
+      objects: sanitizeWorkspaceObjects(objects),
       levelsConfig,
       depthConfig,
       modelDefaults,
@@ -481,10 +486,12 @@ export default function UniversalMapEditor({
         )
         if (result.success) {
           setSaveStatus("saved")
+          setEditorNotice(null)
           onWorkspaceSaved?.(objects.length)
           setTimeout(() => setSaveStatus("idle"), 2500)
         } else {
           setSaveStatus("error")
+          if (result.error) setEditorNotice(result.error)
           setTimeout(() => setSaveStatus("idle"), 4000)
         }
       })
@@ -512,10 +519,12 @@ export default function UniversalMapEditor({
       )
       if (result.success) {
         setSaveStatus("saved")
+        setEditorNotice(null)
         onWorkspaceSaved?.(objects.length)
         setTimeout(() => setSaveStatus("idle"), 2500)
       } else {
         setSaveStatus("error")
+        if (result.error) setEditorNotice(result.error)
         setTimeout(() => setSaveStatus("idle"), 4000)
       }
     })
@@ -821,18 +830,26 @@ export default function UniversalMapEditor({
   const handleDuplicate = useCallback(() => {
     if (!selectedObject) return
     if (!can('object.create')) {
-      alert(`⚠️ Ação Bloqueada por Permissão (RBAC):\nSeu papel atual (${primaryRole?.name || 'Sem Papel'}) não possui permissão 'object.create' para criar ou duplicar objetos.`);
+      setEditorNotice(`Ação bloqueada: seu papel (${primaryRole?.name || 'Sem Papel'}) não possui permissão 'object.create' para duplicar objetos.`)
       return
     }
     const newId = crypto.randomUUID()
-    const clonedProps = { ...selectedObject.props }
+    const baseCode = String(selectedObject.props?.code || selectedObject.label || selectedObject.type)
+    const uniqueCode = generateUniqueObjectCode(baseCode, objects)
+    const clonedProps: Record<string, unknown> = { ...selectedObject.props, code: uniqueCode }
+    delete clonedProps.currentOccupancy
     if (Array.isArray(clonedProps.channels)) {
-      clonedProps.channels = (clonedProps.channels as Array<Record<string, unknown>>).map((c, idx) => ({
-        ...c,
-        id: `chan_${newId}_${c.laneIndex ?? idx + 1}`,
-        driveId: newId,
-        occupiedPositions: [],
-      }))
+      clonedProps.channels = (clonedProps.channels as Array<Record<string, unknown>>).map((c, idx) => {
+        const laneIdx = Number(c.laneIndex ?? idx + 1)
+        return {
+          ...c,
+          id: `chan_${newId}_${laneIdx}`,
+          code: `${uniqueCode}-C${String(laneIdx).padStart(2, "0")}`,
+          driveId: newId,
+          occupancy: 0,
+          occupiedPositions: [],
+        }
+      })
     }
     const cloned: MapObject = {
       ...selectedObject,
@@ -845,13 +862,13 @@ export default function UniversalMapEditor({
     }
     setObjects((prev) => [...prev, cloned])
     setSelectedId(newId)
-  }, [selectedObject, can, primaryRole])
+  }, [selectedObject, objects, can, primaryRole, setObjects])
 
   // ── Excluir objeto ───────────────────────────────────────────
   const handleDelete = useCallback(() => {
     if (!selectedId) return
     if (!can('object.delete', selectedId)) {
-      alert(`⚠️ Ação Bloqueada por Permissão (RBAC):\nSeu papel atual (${primaryRole?.name || 'Sem Papel'}) não possui permissão 'object.delete' para remover objetos.`);
+      setEditorNotice(`Ação bloqueada: seu papel (${primaryRole?.name || 'Sem Papel'}) não possui permissão 'object.delete' para remover objetos.`)
       return
     }
 
@@ -860,14 +877,14 @@ export default function UniversalMapEditor({
     if (originSystem && originSystem.systemStyle !== "aberto") {
       const snap = getSystemBalanceSnapshot(originSystem)
       if (snap.totalSystemNet > 0 || snap.totalOrigin > 0) {
-        alert(
-          `⚠️ Não é possível excluir esta estrutura:\n\nEla está definida como a Origem (Chão) do sistema "${originSystem.name}" (${originSystem.code}), que possui ${snap.totalSystemNet} un. de saldo total (${snap.totalOrigin} un. no Chão).\n\nPara garantir a conservação do saldo, reatribua a Origem do sistema nas configurações antes de excluir o objeto.`
+        setEditorNotice(
+          `Exclusão bloqueada: esta estrutura é a Origem (Chão) de "${originSystem.name}" (${snap.totalSystemNet} un. em estoque). Reatribua a Origem antes de excluir.`
         )
         return
       }
     }
 
-    // 2. Se a estrutura tiver itens alocados em posições, devolve automaticamente ao Chão
+    // 2. Bloqueia exclusão se houver paletes ou itens ativos alocados na estrutura
     const allItems = getLocalItems()
     const occupiedForObj = allItems.filter(
       (it) => it.mapeamentoId.endsWith(`_${selectedId}`) && (Number(it.quantidade) || 0) > 0
@@ -875,8 +892,21 @@ export default function UniversalMapEditor({
 
     if (occupiedForObj.length > 0) {
       const totalUnits = occupiedForObj.reduce((sum, it) => sum + (Number(it.quantidade) || 0), 0)
+      // Verifica se todos pertencem a sistemas com Origem distinta e podem ser devolvidos com segurança
+      const hasUnmanagedItems = occupiedForObj.some((it) => {
+        const ownerSys = systems.find((s) => it.mapeamentoId === getSystemPositionKey(s.id, selectedId))
+        return !ownerSys || !ownerSys.originStorageId || ownerSys.originStorageId === selectedId
+      })
+
+      if (hasUnmanagedItems) {
+        setEditorNotice(
+          `Exclusão bloqueada: existem ${totalUnits} un. em posições ativas nesta estrutura. Transfira ou dê saída nos itens antes de excluir o objeto.`
+        )
+        return
+      }
+
       const confirmed = window.confirm(
-        `⚠️ Esta estrutura contém ${totalUnits} peças alocadas em posições de estoque.\n\nAo confirmar, todos os itens serão devolvidos automaticamente para o Chão (Origem) de seus respectivos sistemas para preservar o mapeamento e o saldo.\n\nDeseja continuar com a exclusão?`
+        `Esta estrutura contém ${totalUnits} un. alocadas.\n\nAo confirmar, os itens serão devolvidos automaticamente para o Chão (Origem) de seus respectivos sistemas antes de remover a estrutura.\n\nDeseja continuar?`
       )
       if (!confirmed) return
 
@@ -905,7 +935,7 @@ export default function UniversalMapEditor({
 
     setObjects((prev) => prev.filter((o) => o.id !== selectedId))
     setSelectedId(null)
-  }, [selectedId, can, primaryRole, systems, updateSystem])
+  }, [selectedId, can, primaryRole, systems, updateSystem, setObjects])
 
   // ── Ordenação de Camadas ─────────────────────────────────────
   const handleBringForward = useCallback(() => {
@@ -1186,12 +1216,12 @@ export default function UniversalMapEditor({
         label: "G300004G0281",
         props: {
           code: "G300004G0281", chao: "004", bloco: "1", lado: "G",
-          levels: 4, depth: 4, capacity: 16, currentOccupancy: 12,
+          levels: 4, depth: 4, capacity: 16,
           status: "operacional", lanes: 1, palletModel: "pbr1",
           streetId: "rua_01", streetName: "Rua 01",
           channels: [
             {
-              id: "chan_G300004G0281_1",
+              id: "chan_drive_G300004G0281_1",
               code: "G300004G0281-C01",
               name: "Canal MKLOG",
               driveId: "drive_G300004G0281",
@@ -1199,7 +1229,8 @@ export default function UniversalMapEditor({
               levels: 4,
               depth: 4,
               capacity: 16,
-              occupancy: 12,
+              occupancy: 0,
+              occupiedPositions: [],
               status: "operacional",
             },
           ],
@@ -1215,12 +1246,12 @@ export default function UniversalMapEditor({
         label: "G300004G0301",
         props: {
           code: "G300004G0301", chao: "004", bloco: "1", lado: "G",
-          levels: 4, depth: 5, capacity: 20, currentOccupancy: 19,
+          levels: 4, depth: 5, capacity: 20,
           status: "operacional", lanes: 1, palletModel: "pbr1",
           streetId: "rua_01", streetName: "Rua 01",
           channels: [
             {
-              id: "chan_G300004G0301_1",
+              id: "chan_drive_G300004G0301_1",
               code: "G300004G0301-C01",
               name: "Canal Jaqueline",
               driveId: "drive_G300004G0301",
@@ -1228,7 +1259,8 @@ export default function UniversalMapEditor({
               levels: 4,
               depth: 5,
               capacity: 20,
-              occupancy: 19,
+              occupancy: 0,
+              occupiedPositions: [],
               status: "operacional",
             },
           ],
@@ -1244,12 +1276,12 @@ export default function UniversalMapEditor({
         label: "G300003G0281",
         props: {
           code: "G300003G0281", chao: "003", bloco: "1", lado: "G",
-          levels: 5, depth: 6, capacity: 30, currentOccupancy: 24,
+          levels: 5, depth: 6, capacity: 30,
           status: "operacional", lanes: 1, palletModel: "pbr1",
           streetId: "rua_01", streetName: "Rua 01",
           channels: [
             {
-              id: "chan_G300003G0281_1",
+              id: "chan_drive_G300003G0281_1",
               code: "G300003G0281-C01",
               name: "Canal Produtos Gerais",
               driveId: "drive_G300003G0281",
@@ -1257,7 +1289,8 @@ export default function UniversalMapEditor({
               levels: 5,
               depth: 6,
               capacity: 30,
-              occupancy: 24,
+              occupancy: 0,
+              occupiedPositions: [],
               status: "operacional",
             },
           ],
@@ -1273,12 +1306,12 @@ export default function UniversalMapEditor({
         label: "G300002G0281",
         props: {
           code: "G300002G0281", chao: "002", bloco: "1", lado: "G",
-          levels: 3, depth: 4, capacity: 12, currentOccupancy: 0,
+          levels: 3, depth: 4, capacity: 12,
           status: "bloqueado", lanes: 1, palletModel: "pbr1",
           streetId: "rua_01", streetName: "Rua 01",
           channels: [
             {
-              id: "chan_G300002G0281_1",
+              id: "chan_drive_G300002G0281_1",
               code: "G300002G0281-C01",
               name: "Canal Quarentena",
               driveId: "drive_G300002G0281",
@@ -1287,6 +1320,7 @@ export default function UniversalMapEditor({
               depth: 4,
               capacity: 12,
               occupancy: 0,
+              occupiedPositions: [],
               status: "bloqueado",
             },
           ],
@@ -1701,6 +1735,21 @@ export default function UniversalMapEditor({
                 onModeChange={setSpatialMode}
               />
             </LocalErrorBoundary>
+          )}
+
+          {/* Aviso inline de integridade / permissão / persistência */}
+          {editorNotice && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 max-w-lg w-[calc(100%-2rem)] bg-red-950/95 border border-red-500/70 text-red-100 px-4 py-2.5 rounded-xl shadow-2xl flex items-center justify-between gap-3 text-xs backdrop-blur-md">
+              <span>{editorNotice}</span>
+              <button
+                type="button"
+                onClick={() => setEditorNotice(null)}
+                className="text-red-300 hover:text-white px-1.5 py-0.5 rounded bg-red-900/60 shrink-0 cursor-pointer"
+                title="Fechar aviso"
+              >
+                <X size={13} />
+              </button>
+            </div>
           )}
 
           {/* Pill Flutuante de Acesso Rápido na Parte Superior (Modo Visualizador) */}
