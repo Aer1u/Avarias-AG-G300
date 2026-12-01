@@ -238,7 +238,7 @@ function DriveInSideSvgFallback({
 
             {/* Profundidades da esquerda (entrada P1) para direita (fundo P_max) */}
             {Array.from({ length: depths }, (_, dIdx) => {
-              const dep = dIdx + 1
+              const dep = depths - dIdx
               const x = padL + dIdx * cellW
               const occupied = occupiedMap.has(`${lvl}_${dep}`)
               return (
