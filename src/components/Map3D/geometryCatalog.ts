@@ -769,6 +769,7 @@ function buildDriveInGeometry(
     // Seta 3D na entrada do canal (y = -depth / 2 apontando para dentro +Y)
     const arrowMesh = new THREE.Mesh(arrowGeo, laneArrowMat)
     arrowMesh.position.set(laneCenterX, -depth / 2 - 0.12, 0.032)
+    arrowMesh.userData = { isEntryArrow: true }
     laneGroup.add(arrowMesh)
 
     // Trilhos aéreos para os níveis superiores (a partir do nível 2)
@@ -777,10 +778,12 @@ function buildDriveInGeometry(
 
       const railL = new THREE.Mesh(railGeo, laneRailMat)
       railL.position.set(vXLeft, 0, lz)
+      railL.userData = { isRail: true, level: lvl }
       laneGroup.add(railL)
 
       const railR = new THREE.Mesh(railGeo, laneRailMat)
       railR.position.set(vXRight, 0, lz)
+      railR.userData = { isRail: true, level: lvl }
       laneGroup.add(railR)
 
       for (let d = 0; d <= depths; d++) {
@@ -788,10 +791,12 @@ function buildDriveInGeometry(
 
         const bL = new THREE.Mesh(bracketGeo, laneRailMat)
         bL.position.set(vXLeft - 0.03, yPos, lz - 0.02)
+        bL.userData = { isRail: true, level: lvl }
         laneGroup.add(bL)
 
         const bR = new THREE.Mesh(bracketGeo, laneRailMat)
         bR.position.set(vXRight + 0.03, yPos, lz - 0.02)
+        bR.userData = { isRail: true, level: lvl }
         laneGroup.add(bR)
       }
     }
@@ -890,18 +895,27 @@ function buildDriveInGeometry(
     occupiedList.forEach((pos) => {
       const lvl = Math.max(1, Math.min(levels, Number(pos.level) || 1))
       const dep = Math.max(1, Math.min(depths, Number(pos.depth) || 1))
-      const posY = depth / 2 - (dep - 0.5) * slotStepY
+      // Profundidade 1 (P1 / A) = primeiro palete na entrada (-depth/2); maior profundidade = fundo (+depth/2)
+      const posY = -depth / 2 + (dep - 0.5) * slotStepY
       const railLz = levelSpacing * (lvl - 1)
       const posZ = lvl === 1 ? 0.02 : railLz + railThick / 2
 
       const palletMeshGroup = new THREE.Group()
+      palletMeshGroup.userData = {
+        isPallet: true,
+        level: lvl,
+        depth: dep,
+        channelId: chanId,
+      }
       const deck = new THREE.Mesh(pDeckGeo, isLaneDimmed ? dimmedGrayMat : testPalletWoodMat)
       deck.position.set(0, 0, baseH / 2)
+      deck.userData = { isPalletDeck: true, level: lvl, depth: dep }
       palletMeshGroup.add(deck)
 
       const load = new THREE.Mesh(pLoadGeo, isLaneDimmed ? dimmedGrayMat : testPalletBoxMat)
       load.position.set(0, 0, baseH + loadH / 2)
       load.castShadow = !isLaneDimmed
+      load.userData = { isPalletLoad: true, level: lvl, depth: dep }
       palletMeshGroup.add(load)
 
       palletMeshGroup.position.set(laneCenterX, posY, posZ)

@@ -57,12 +57,25 @@ import {
 import { supabase } from "@/lib/supabase"
 import {
   renderDriveInSide3DSnapshots,
+  type Side3DSlotAnnotation,
   type Side3DSnapshotRequest,
 } from "./WorkspacePrint3DSideView"
 import { cn } from "@/lib/utils"
 
 export type WorkspacePrintLayout = "manifesto" | "produtos"
 export type PrintOrientation = "portrait" | "landscape"
+export type Print3DMode = "per_level_sku" | "per_level" | "full_drive" | "none"
+
+const SKU_3D_PALETTE = [
+  "#f59e0b",
+  "#0284c7",
+  "#10b981",
+  "#8b5cf6",
+  "#ef4444",
+  "#0d9488",
+  "#ec4899",
+  "#6366f1",
+]
 
 export interface WorkspacePrintModalProps {
   isOpen: boolean
@@ -82,6 +95,7 @@ interface PrintableSlotItem {
   sku: string
   descricao: string
   quantidade: number
+  slotQtys?: number[]
   idPalete?: string
   isAvaria?: boolean
   tipoAvaria?: string
@@ -161,17 +175,28 @@ function countPalletsInItems(items: MapeamentoItem[], isCompartment: boolean): n
 /**
  * Fallback vetorial SVG de Vista Lateral (Níveis × Profundidade)
  * exibido instantaneamente enquanto a renderização 3D offscreen processa ou sem WebGL.
+ * Suporta destaque por nível/profundidade deixando os demais quase transparentes.
  */
 function DriveInSideSvgFallback({
   levels,
   depths,
   items,
   systemColor,
+  highlightLevel,
+  highlightDepths,
+  highlightColor,
+  slotColors,
+  compact = false,
 }: {
   levels: number
   depths: number
   items: MapeamentoItem[]
   systemColor?: string
+  highlightLevel?: number | null
+  highlightDepths?: number[] | null
+  highlightColor?: string | null
+  slotColors?: Record<string, string>
+  compact?: boolean
 }) {
   const occupiedMap = new Map<string, number>()
   items.forEach((it) => {
@@ -180,12 +205,13 @@ function DriveInSideSvgFallback({
     occupiedMap.set(`${l}_${d}`, (occupiedMap.get(`${l}_${d}`) || 0) + (Number(it.quantidade) || 0))
   })
 
-  const w = 260
-  const h = 148
-  const padL = 26
-  const padR = 14
-  const padT = 12
-  const padB = 22
+  const hasHighlightFilter = highlightLevel != null || (highlightDepths && highlightDepths.length > 0)
+  const w = compact ? 140 : 260
+  const h = compact ? 98 : 148
+  const padL = compact ? 8 : 26
+  const padR = compact ? 8 : 14
+  const padT = compact ? 6 : 12
+  const padB = compact ? 10 : 22
   const innerW = w - padL - padR
   const innerH = h - padT - padB
   const cellW = innerW / Math.max(1, depths)
@@ -195,52 +221,86 @@ function DriveInSideSvgFallback({
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
-      className="w-full h-auto block bg-slate-50 border border-slate-200 rounded"
+      className={cn(
+        "w-full h-auto block rounded",
+        compact ? "bg-white" : "bg-slate-50 border border-slate-200"
+      )}
       aria-label="Esquema lateral do Drive-In"
     >
       {/* Linha do piso */}
-      <line x1={padL - 4} y1={padT + innerH} x2={w - padR + 4} y2={padT + innerH} stroke="#334155" strokeWidth="1.5" />
-      {/* Faixa de entrada */}
-      <line x1={padL} y1={padT - 2} x2={padL} y2={padT + innerH + 4} stroke="#0284c7" strokeWidth="2" />
-      {/* Fundo fechado */}
-      <line x1={padL + innerW} y1={padT - 2} x2={padL + innerW} y2={padT + innerH} stroke="#475569" strokeWidth="1.5" />
+      <line
+        x1={padL - 3}
+        y1={padT + innerH}
+        x2={w - padR + 3}
+        y2={padT + innerH}
+        stroke="#334155"
+        strokeOpacity={hasHighlightFilter ? 0.28 : 1}
+        strokeWidth={compact ? "1.1" : "1.5"}
+      />
+      {/* Fundo fechado (esquerda = maior profundidade 3/C) */}
+      <line
+        x1={padL}
+        y1={padT - 1}
+        x2={padL}
+        y2={padT + innerH}
+        stroke="#475569"
+        strokeOpacity={hasHighlightFilter ? 0.25 : 1}
+        strokeWidth={compact ? "1" : "1.5"}
+      />
+      {/* Faixa de entrada (direita = profundidade 1/A) */}
+      <line
+        x1={padL + innerW}
+        y1={padT - 1}
+        x2={padL + innerW}
+        y2={padT + innerH + 3}
+        stroke="#0284c7"
+        strokeOpacity={hasHighlightFilter ? 0.7 : 1}
+        strokeWidth={compact ? "1.6" : "2"}
+      />
 
       {/* Níveis de baixo para cima */}
       {Array.from({ length: levels }, (_, lIdx) => {
         const lvl = lIdx + 1
         const yBottom = padT + innerH - lIdx * cellH
         const yTop = yBottom - cellH
+        const isActiveLevel = highlightLevel == null || lvl === highlightLevel
 
         return (
           <g key={lvl}>
-            {/* Trilho do nível */}
             <line
               x1={padL}
               y1={yBottom}
               x2={padL + innerW}
               y2={yBottom}
-              stroke="#94a3b8"
-              strokeWidth="0.9"
+              stroke={hasHighlightFilter && isActiveLevel ? "#334155" : "#94a3b8"}
+              strokeOpacity={hasHighlightFilter ? (isActiveLevel ? 0.55 : 0.16) : 1}
+              strokeWidth={hasHighlightFilter && isActiveLevel ? "1.1" : "0.8"}
               strokeDasharray={lvl > 1 ? "2,1.5" : undefined}
             />
-            {/* Rótulo do nível */}
-            <text
-              x={padL - 5}
-              y={yTop + cellH / 2 + 3}
-              textAnchor="end"
-              fontSize="8"
-              fontWeight="500"
-              fill="#475569"
-              fontFamily={G300_PRINT_FONT}
-            >
-              N{lvl}
-            </text>
+            {!compact && (
+              <text
+                x={padL - 5}
+                y={yTop + cellH / 2 + 3}
+                textAnchor="end"
+                fontSize="8"
+                fontWeight="500"
+                fill="#475569"
+                fontFamily={G300_PRINT_FONT}
+              >
+                N{lvl}
+              </text>
+            )}
 
-            {/* Profundidades da esquerda (entrada P1) para direita (fundo P_max) */}
+            {/* Profundidades da esquerda (P_max) para direita (P1) */}
             {Array.from({ length: depths }, (_, dIdx) => {
               const dep = depths - dIdx
               const x = padL + dIdx * cellW
               const occupied = occupiedMap.has(`${lvl}_${dep}`)
+              const depthMatch = !highlightDepths || highlightDepths.includes(dep)
+              const isActive = isActiveLevel && depthMatch
+              const slotFill =
+                slotColors?.[`${lvl}_${dep}`] || highlightColor || "#f59e0b"
+
               return (
                 <g key={dep}>
                   {lIdx === 0 && (
@@ -251,40 +311,45 @@ function DriveInSideSvgFallback({
                         x2={x}
                         y2={padT + innerH}
                         stroke="#cbd5e1"
+                        strokeOpacity={hasHighlightFilter ? 0.22 : 1}
                         strokeWidth="0.6"
                       />
-                      <text
-                        x={x + cellW / 2}
-                        y={padT + innerH + 12}
-                        textAnchor="middle"
-                        fontSize="7.5"
-                        fontWeight="500"
-                        fill="#475569"
-                        fontFamily={G300_PRINT_FONT}
-                      >
-                        P{dep}
-                      </text>
+                      {!compact && (
+                        <text
+                          x={x + cellW / 2}
+                          y={padT + innerH + 12}
+                          textAnchor="middle"
+                          fontSize="7.5"
+                          fontWeight="500"
+                          fill="#475569"
+                          fontFamily={G300_PRINT_FONT}
+                        >
+                          P{dep}
+                        </text>
+                      )}
                     </>
                   )}
                   {occupied && (
-                    <g>
+                    <g opacity={hasHighlightFilter && !isActive ? 0.16 : 1}>
                       <rect
-                        x={x + 2}
-                        y={yTop + Math.max(2, cellH * 0.2)}
-                        width={Math.max(4, cellW - 4)}
-                        height={Math.max(4, cellH * 0.72 - 2)}
-                        rx="1.5"
-                        fill="#fbbf24"
-                        stroke="#b45309"
-                        strokeWidth="0.9"
+                        x={x + 1.5}
+                        y={yTop + Math.max(1.5, cellH * 0.2)}
+                        width={Math.max(3, cellW - 3)}
+                        height={Math.max(3, cellH * 0.72 - 1.5)}
+                        rx="1"
+                        fill={hasHighlightFilter && !isActive ? "#cbd5e1" : slotFill}
+                        stroke={hasHighlightFilter && !isActive ? "#94a3b8" : "#1e293b"}
+                        strokeWidth={compact ? "0.65" : "0.9"}
                       />
-                      <rect
-                        x={x + 2}
-                        y={yBottom - 3.5}
-                        width={Math.max(4, cellW - 4)}
-                        height="2.5"
-                        fill={accent}
-                      />
+                      {!hasHighlightFilter && (
+                        <rect
+                          x={x + 1.5}
+                          y={yBottom - 3}
+                          width={Math.max(3, cellW - 3)}
+                          height="2"
+                          fill={accent}
+                        />
+                      )}
                     </g>
                   )}
                 </g>
@@ -295,6 +360,132 @@ function DriveInSideSvgFallback({
       })}
     </svg>
   )
+}
+
+interface LevelDepthGroup {
+  depths: number[]
+  items: PrintableSlotItem[]
+  isEmpty: boolean
+  primarySku: string
+  color: string
+}
+
+function buildChannelLevelGroups(
+  entry: PrintableChannelEntry,
+  lvl: number,
+  showEmptyChecklist: boolean,
+  renderDescription: (sku: string, rawDesc?: string) => string,
+  skuColorMap: Map<string, string>
+): LevelDepthGroup[] {
+  const levelItems = entry.items.filter(
+    (it) => Math.max(1, Math.min(entry.levels, Number(it.nivel) || 1)) === lvl
+  )
+
+  const palletByDepth = new Map<number, PrintableSlotItem[]>()
+  levelItems.forEach((it) => {
+    const dep = Math.max(1, Math.min(entry.depths, Number(it.profundidade) || 1))
+    if (!palletByDepth.has(dep)) palletByDepth.set(dep, [])
+    const sku = normalizeSku(it.sku) || "SEM SKU"
+    const qty = Number(it.quantidade) || 0
+    const slotList = palletByDepth.get(dep)!
+    const existingInSlot = slotList.find((x) => x.sku === sku)
+    const itemAvaria = it.customValues?.isAvaria === true || it.customValues?.isAvaria === "true"
+    if (existingInSlot) {
+      existingInSlot.quantidade += qty
+      if (existingInSlot.slotQtys) existingInSlot.slotQtys[0] = existingInSlot.quantidade
+      if (itemAvaria) existingInSlot.isAvaria = true
+    } else {
+      slotList.push({
+        sku,
+        descricao: renderDescription(sku, it.descricao),
+        quantidade: qty,
+        slotQtys: [qty],
+        idPalete: it.idPalete,
+        isAvaria: itemAvaria,
+        tipoAvaria:
+          typeof it.customValues?.tipoAvaria === "string"
+            ? it.customValues.tipoAvaria
+            : undefined,
+        observacao:
+          typeof it.customValues?.observacao === "string"
+            ? it.customValues.observacao
+            : undefined,
+      })
+    }
+  })
+
+  // Agrupa todos os paletes do mesmo código (SKU) no mesmo nível para aparecerem juntos em 1 linha e 1 3D
+  const groupedBySkuSig = new Map<string, LevelDepthGroup>()
+  const orderedGroups: LevelDepthGroup[] = []
+
+  const depthsToScan = showEmptyChecklist
+    ? Array.from({ length: entry.depths }, (_, i) => entry.depths - i)
+    : Array.from(palletByDepth.keys()).sort((a, b) => b - a)
+
+  depthsToScan.forEach((d) => {
+    const rawSlotItems = palletByDepth.get(d) || []
+    if (rawSlotItems.length === 0) {
+      if (showEmptyChecklist) {
+        orderedGroups.push({
+          depths: [d],
+          items: [],
+          isEmpty: true,
+          primarySku: "",
+          color: "#0284c7",
+        })
+      }
+      return
+    }
+
+    const currentItems = [...rawSlotItems].sort((a, b) => a.sku.localeCompare(b.sku))
+    const skuSig = currentItems.map((i) => i.sku).join("|")
+    const existing = groupedBySkuSig.get(skuSig)
+
+    if (existing) {
+      existing.depths.push(d)
+      currentItems.forEach((cur, idx) => {
+        const target = existing.items[idx]
+        if (target && target.sku === cur.sku) {
+          target.quantidade += cur.quantidade
+          target.slotQtys = [...(target.slotQtys || []), cur.quantidade]
+          if (cur.isAvaria) target.isAvaria = true
+          if (!target.tipoAvaria && cur.tipoAvaria) target.tipoAvaria = cur.tipoAvaria
+          if (!target.descricao && cur.descricao) target.descricao = cur.descricao
+        }
+      })
+    } else {
+      const primarySku = currentItems[0]?.sku || ""
+      const grp: LevelDepthGroup = {
+        depths: [d],
+        items: currentItems.map((ci) => ({
+          ...ci,
+          slotQtys: ci.slotQtys ? [...ci.slotQtys] : [ci.quantidade],
+        })),
+        isEmpty: false,
+        primarySku,
+        color: skuColorMap.get(primarySku) || "#f59e0b",
+      }
+      groupedBySkuSig.set(skuSig, grp)
+      orderedGroups.push(grp)
+    }
+  })
+
+  return orderedGroups
+}
+
+function getEntrySkuColorMap(entry: PrintableChannelEntry): Map<string, string> {
+  const skus = Array.from(
+    new Set(
+      entry.items
+        .map((it) => normalizeSku(it.sku) || "SEM SKU")
+        .filter(Boolean)
+    )
+  ).sort()
+  const map = new Map<string, string>()
+  skus.forEach((sku, idx) => {
+    map.set(sku, SKU_3D_PALETTE[idx % SKU_3D_PALETTE.length])
+  })
+  return map
 }
 
 export default function WorkspacePrintModal(props: WorkspacePrintModalProps) {
@@ -320,7 +511,9 @@ function WorkspacePrintModalInner({
   const [layoutMode, setLayoutMode] = useState<WorkspacePrintLayout>("manifesto")
   const [orientation, setOrientation] = useState<PrintOrientation>("portrait")
   const [systemFilter, setSystemFilter] = useState<string>(() => initialSystemId || "ALL")
-  const [show3DSideView, setShow3DSideView] = useState(true)
+  const [print3DMode, setPrint3DMode] = useState<Print3DMode>("per_level_sku")
+  const [compactLayout, setCompactLayout] = useState(true)
+  const [highlightedSku, setHighlightedSku] = useState<string>("ALL")
   const [onlyOccupied, setOnlyOccupied] = useState<boolean>(() => !hasPreselection)
   const [showDescriptions, setShowDescriptions] = useState(true)
   const [showEmptyChecklist, setShowEmptyChecklist] = useState<boolean>(() =>
@@ -514,7 +707,7 @@ function WorkspacePrintModalInner({
         const depthDimItems = generateDimensionItems(
           depths,
           objDepCfg.sequenceType,
-          objDepCfg.orientation,
+          "front_to_back",
           objDepCfg.prefix,
           objDepCfg.suffix,
           objDepCfg.paddingDigits,
@@ -607,7 +800,28 @@ function WorkspacePrintModalInner({
     return filteredEntries.filter((e) => selectedEntryKeys.has(e.entryKey))
   }, [filteredEntries, selectedEntryKeys])
 
-  // Gera snapshots PNG 3D laterais sempre que as posições imprimíveis mudam e o modo 3D está ativo
+  // SKUs disponíveis para destaque seletivo em 3D
+  const availableSkus = useMemo(() => {
+    const set = new Set<string>()
+    filteredEntries.forEach((entry) => {
+      entry.items.forEach((it) => {
+        const s = normalizeSku(it.sku)
+        if (s && (Number(it.quantidade) || 0) > 0) set.add(s)
+      })
+    })
+    return Array.from(set).sort()
+  }, [filteredEntries])
+
+  const renderDescription = React.useCallback(
+    (sku: string, rawDesc?: string): string => {
+      const clean = String(rawDesc || "").trim()
+      if (clean && clean !== "-" && clean.toUpperCase() !== sku.toUpperCase()) return clean
+      return skuDescMap[normalizeSku(sku)] || ""
+    },
+    [skuDescMap]
+  )
+
+  // Gera snapshots PNG 3D laterais (por nível/código ou Drive completo) sempre que as posições mudam
   const snapshotCacheSignature = useMemo(
     () =>
       printableEntries
@@ -618,15 +832,152 @@ function WorkspacePrintModalInner({
   )
 
   useEffect(() => {
-    if (!isOpen || !show3DSideView || layoutMode !== "manifesto") return
+    if (!isOpen || print3DMode === "none" || layoutMode !== "manifesto") return
     const driveEntries = printableEntries.filter((e) => !e.isCompartment)
     if (driveEntries.length === 0) return
 
-    const requests: Side3DSnapshotRequest[] = driveEntries.map((e) => ({
-      key: `${e.snapshotKey}::v${itemsVersion}`,
-      object: e.object,
-      channelId: e.channel?.id || e.channel?.code || null,
-    }))
+    const requests: Side3DSnapshotRequest[] = []
+    const activeSkuFilter = highlightedSku !== "ALL" ? highlightedSku : null
+
+    driveEntries.forEach((entry) => {
+      const skuColorMap = getEntrySkuColorMap(entry)
+
+      if (print3DMode === "full_drive") {
+        let highlightDepthsByLevel: Record<string, string> | undefined
+        const fullSlotAnnotations: Side3DSlotAnnotation[] = []
+        const seenFullSlots = new Set<string>()
+
+        if (activeSkuFilter) {
+          highlightDepthsByLevel = {}
+          entry.items.forEach((it) => {
+            if (normalizeSku(it.sku) === activeSkuFilter && (Number(it.quantidade) || 0) > 0) {
+              const l = Math.max(1, Math.min(entry.levels, Number(it.nivel) || 1))
+              const d = Math.max(1, Math.min(entry.depths, Number(it.profundidade) || 1))
+              const color = "#f59e0b"
+              highlightDepthsByLevel![`${l}_${d}`] = color
+              const slotK = `${l}_${d}_${activeSkuFilter}`
+              if (!seenFullSlots.has(slotK)) {
+                seenFullSlots.add(slotK)
+                fullSlotAnnotations.push({ level: l, depth: d, sku: activeSkuFilter, color })
+              }
+            }
+          })
+        } else {
+          entry.items.forEach((it) => {
+            if ((Number(it.quantidade) || 0) <= 0) return
+            const itSku = normalizeSku(it.sku) || "SEM SKU"
+            const l = Math.max(1, Math.min(entry.levels, Number(it.nivel) || 1))
+            const d = Math.max(1, Math.min(entry.depths, Number(it.profundidade) || 1))
+            const slotK = `${l}_${d}_${itSku}`
+            if (!seenFullSlots.has(slotK)) {
+              seenFullSlots.add(slotK)
+              fullSlotAnnotations.push({
+                level: l,
+                depth: d,
+                sku: itSku,
+                color: skuColorMap.get(itSku) || "#f59e0b",
+              })
+            }
+          })
+        }
+
+        requests.push({
+          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a3`,
+          object: entry.object,
+          channelId: entry.channel?.id || entry.channel?.code || null,
+          levelsCount: entry.levels,
+          depthsCount: entry.depths,
+          levelLabels: entry.levelLabels,
+          depthLabels: entry.depthLabels,
+          slotColors: highlightDepthsByLevel,
+          highlightSkuLabel: activeSkuFilter,
+          slotAnnotations: fullSlotAnnotations.length > 0 ? fullSlotAnnotations : undefined,
+        })
+        return
+      }
+
+      for (let lvl = 1; lvl <= entry.levels; lvl++) {
+        const groups = buildChannelLevelGroups(
+          entry,
+          lvl,
+          showEmptyChecklist,
+          renderDescription,
+          skuColorMap
+        )
+        if (!showEmptyChecklist && groups.length === 0) continue
+
+        if (print3DMode === "per_level") {
+          const slotColors: Record<string, string> = {}
+          const activeDepths: number[] = []
+          const slotAnnotations: Side3DSlotAnnotation[] = []
+          const seenSlotSku = new Set<string>()
+
+          entry.items.forEach((it) => {
+            const itLvl = Math.max(1, Math.min(entry.levels, Number(it.nivel) || 1))
+            if (itLvl !== lvl || (Number(it.quantidade) || 0) <= 0) return
+            const itSku = normalizeSku(it.sku) || "SEM SKU"
+            if (activeSkuFilter && itSku !== activeSkuFilter) return
+            const dep = Math.max(1, Math.min(entry.depths, Number(it.profundidade) || 1))
+            const color = skuColorMap.get(itSku) || "#f59e0b"
+            activeDepths.push(dep)
+            slotColors[`${lvl}_${dep}`] = color
+            const dedupeKey = `${lvl}_${dep}_${itSku}`
+            if (!seenSlotSku.has(dedupeKey)) {
+              seenSlotSku.add(dedupeKey)
+              slotAnnotations.push({ level: lvl, depth: dep, sku: itSku, color })
+            }
+          })
+
+          requests.push({
+            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a3`,
+            object: entry.object,
+            channelId: entry.channel?.id || entry.channel?.code || null,
+            levelsCount: entry.levels,
+            depthsCount: entry.depths,
+            levelLabels: entry.levelLabels,
+            depthLabels: entry.depthLabels,
+            highlightLevel: lvl,
+            highlightDepths: activeSkuFilter ? activeDepths : null,
+            slotColors,
+            slotAnnotations,
+          })
+        } else {
+          // per_level_sku: cada grupo (código/profundidade) destaca apenas os seus paletes e deixa outros códigos & níveis quase transparentes
+          groups.forEach((group, gIdx) => {
+            const depthsKey = group.depths.join(",")
+            const isMatchedByHighlight =
+              !activeSkuFilter ||
+              group.items.some((i) => i.sku === activeSkuFilter)
+            const skuLabel = group.isEmpty
+              ? "VAZIO"
+              : !isMatchedByHighlight
+              ? null
+              : group.items.length > 1
+              ? `${group.primarySku}+`
+              : group.primarySku
+
+            requests.push({
+              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a3`,
+              object: entry.object,
+              channelId: entry.channel?.id || entry.channel?.code || null,
+              levelsCount: entry.levels,
+              depthsCount: entry.depths,
+              levelLabels: entry.levelLabels,
+              depthLabels: entry.depthLabels,
+              highlightLevel: lvl,
+              highlightDepths: group.isEmpty
+                ? group.depths
+                : !isMatchedByHighlight
+                ? []
+                : group.depths,
+              highlightColor: group.color,
+              highlightSkuLabel: skuLabel,
+              isEmptySlice: group.isEmpty,
+            })
+          })
+        }
+      }
+    })
 
     const missing = requests.filter((r) => !snapshots[r.key])
     if (missing.length === 0) return
@@ -636,9 +987,10 @@ function WorkspacePrintModalInner({
       if (!controller.signal.aborted) setRendering3D(true)
     })
 
+    const isMini = print3DMode !== "full_drive"
     renderDriveInSide3DSnapshots(missing, systems, {
-      width: 560,
-      height: 300,
+      width: isMini ? 360 : 760,
+      height: isMini ? 195 : 410,
       signal: controller.signal,
     })
       .then((rendered) => {
@@ -656,7 +1008,17 @@ function WorkspacePrintModalInner({
       controller.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, show3DSideView, layoutMode, snapshotCacheSignature, itemsVersion, systems])
+  }, [
+    isOpen,
+    print3DMode,
+    highlightedSku,
+    showEmptyChecklist,
+    layoutMode,
+    snapshotCacheSignature,
+    itemsVersion,
+    systems,
+    renderDescription,
+  ])
 
   // Totais gerais & Saldo Origem (Chão) — equivalente ao Saldo A501 do G300
   const summaryStats = useMemo(() => {
@@ -807,12 +1169,6 @@ function WorkspacePrintModalInner({
       ? systems.find((s) => s.id === systemFilter)
       : undefined
 
-  const renderDescription = (sku: string, rawDesc?: string): string => {
-    const clean = String(rawDesc || "").trim()
-    if (clean && clean !== "-" && clean.toUpperCase() !== sku.toUpperCase()) return clean
-    return skuDescMap[normalizeSku(sku)] || ""
-  }
-
   // Conteúdo exato da folha de impressão (usado na prévia A4 e no Portal de Impressão)
   const printableSheetContent = (
     <div
@@ -820,15 +1176,30 @@ function WorkspacePrintModalInner({
       style={{ fontFamily: G300_PRINT_FONT }}
     >
       {/* ── CABEÇALHO DO DOCUMENTO ─────────────────────────────── */}
-      <div className="flex justify-between items-start border-b border-slate-900 pb-2.5 mb-4 gap-4">
+      <div
+        className={cn(
+          "flex justify-between items-start border-b border-slate-900 gap-2",
+          compactLayout ? "pb-1 mb-1.5" : "pb-2.5 mb-4"
+        )}
+      >
         <div className="min-w-0">
-          <h1 className="text-[17px] font-light uppercase tracking-tight leading-tight text-slate-950">
+          <h1
+            className={cn(
+              "font-light uppercase tracking-tight leading-tight text-slate-950",
+              compactLayout ? "text-[13.5px]" : "text-[17px]"
+            )}
+          >
             {layoutMode === "produtos"
               ? `Relação de Produtos por Estoque — ${(workspaceName || "Workspace").toUpperCase()}`
               : `Manifesto de Conferência de Drive — ${(workspaceName || "Workspace").toUpperCase()}`}
           </h1>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-normal text-slate-700 uppercase tracking-wide">
+          <div
+            className={cn(
+              "mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-normal text-slate-700 uppercase tracking-wide",
+              compactLayout ? "text-[8.5px]" : "text-[10px]"
+            )}
+          >
             <span>Total Mapeado: <strong className="font-medium text-slate-900">{fmtNum(summaryStats.totalUnits)} UN</strong></span>
             <span className="text-slate-300">•</span>
             <span><strong className="font-medium text-slate-900">{fmtNum(summaryStats.totalPallets)}</strong> Palete(s)</span>
@@ -848,10 +1219,18 @@ function WorkspacePrintModalInner({
                 <span>Somente Canais Livres</span>
               </>
             )}
+            {highlightedSku !== "ALL" && (
+              <>
+                <span className="text-slate-300">•</span>
+                <span className="text-sky-800">
+                  Destaque SKU: <strong className="font-medium">{highlightedSku}</strong>
+                </span>
+              </>
+            )}
           </div>
 
           {summaryStats.hasControlledOrigin && (
-            <div className="mt-0.5 text-[9.5px] font-normal text-slate-600 uppercase tracking-wide">
+            <div className="mt-0.5 text-[8.5px] font-normal text-slate-600 uppercase tracking-wide">
               {summaryStats.uniqueSkus.length === 1 ? (
                 <span>
                   Produto: <strong className="font-medium text-slate-900">{summaryStats.uniqueSkus[0]}</strong> • Saldo Origem (Chão):{" "}
@@ -872,14 +1251,19 @@ function WorkspacePrintModalInner({
         </div>
 
         <div className="text-right shrink-0">
-          <p className="text-[8.5px] font-light text-slate-500 uppercase tabular-nums tracking-wide">
+          <p className="text-[8px] font-light text-slate-500 uppercase tabular-nums tracking-wide">
             {new Date().toLocaleString("pt-BR")}
           </p>
-          <p className="text-[8.5px] font-medium text-sky-700 uppercase mt-0.5 tracking-wide">
+          <p className="text-[8px] font-medium text-sky-700 uppercase mt-0.5 tracking-wide">
             {layoutMode === "produtos"
               ? `${skuSummaryRows.length} SKUs Encontrados`
-              : `${printableEntries.length} Estrutura(s) Selecionada(s)`}
+              : `${printableEntries.length} Estrutura(s)`}
           </p>
+          {layoutMode === "manifesto" && (print3DMode === "per_level" || print3DMode === "per_level_sku") && (
+            <p className="text-[7px] font-light text-slate-500 mt-0.5">
+              3D: Esq. Fundo → Dir. Entrada (P1/A Azul)
+            </p>
+          )}
         </div>
       </div>
 
@@ -891,30 +1275,30 @@ function WorkspacePrintModalInner({
       ) : layoutMode === "produtos" ? (
         /* LAYOUT 2: RELAÇÃO CONSOLIDADA POR SKU (ESTILO G300 FINO) */
         <div>
-          <table className="w-full border-collapse border border-slate-800 text-[10px]">
+          <table className="w-full border-collapse border border-slate-800 text-[9.5px]">
             <thead>
               <tr className="bg-slate-100/80">
-                <th className="border border-slate-800 px-2 py-1.5 text-left font-medium text-[9px] uppercase tracking-wider text-slate-700 w-28">
+                <th className="border border-slate-800 px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-24">
                   SKU
                 </th>
-                <th className="border border-slate-800 px-2 py-1.5 text-left font-medium text-[9px] uppercase tracking-wider text-slate-700">
+                <th className="border border-slate-800 px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700">
                   Descrição
                 </th>
-                <th className="border border-slate-800 px-2 py-1.5 text-right font-medium text-[9px] uppercase tracking-wider text-slate-700 w-20">
+                <th className="border border-slate-800 px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-20">
                   Peças (UN)
                 </th>
-                <th className="border border-slate-800 px-2 py-1.5 text-center font-medium text-[9px] uppercase tracking-wider text-slate-700 w-16">
+                <th className="border border-slate-800 px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-14">
                   Paletes
                 </th>
-                <th className="border border-slate-800 px-2 py-1.5 text-center font-medium text-[9px] uppercase tracking-wider text-slate-700 w-16">
+                <th className="border border-slate-800 px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-14">
                   Posições
                 </th>
                 {summaryStats.hasControlledOrigin && (
-                  <th className="border border-slate-800 px-2 py-1.5 text-right font-medium text-[9px] uppercase tracking-wider text-slate-700 w-24">
+                  <th className="border border-slate-800 px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-20">
                     Saldo Chão
                   </th>
                 )}
-                <th className="border border-slate-800 px-2 py-1.5 text-left font-medium text-[9px] uppercase tracking-wider text-slate-700 w-56">
+                <th className="border border-slate-800 px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-56">
                   Locais / Endereços
                 </th>
               </tr>
@@ -922,27 +1306,27 @@ function WorkspacePrintModalInner({
             <tbody>
               {skuSummaryRows.map((row) => (
                 <tr key={row.sku} className="border border-slate-300">
-                  <td className="border border-slate-800 px-2 py-1.5 font-medium text-slate-900 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 font-medium text-slate-900 tabular-nums">
                     {row.sku}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1.5 text-[9px] font-light text-slate-700">
+                  <td className="border border-slate-800 px-2 py-1 text-[8.5px] font-light text-slate-700">
                     {row.descricao}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1.5 text-right font-medium text-slate-900 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-right font-medium text-slate-900 tabular-nums">
                     {fmtNum(row.totalUnits)}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1.5 text-center font-normal text-slate-800 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-center font-normal text-slate-800 tabular-nums">
                     {row.palletCount}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1.5 text-center font-normal text-slate-800 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-center font-normal text-slate-800 tabular-nums">
                     {row.positionsCount}
                   </td>
                   {summaryStats.hasControlledOrigin && (
-                    <td className="border border-slate-800 px-2 py-1.5 text-right font-normal text-slate-800 tabular-nums">
+                    <td className="border border-slate-800 px-2 py-1 text-right font-normal text-slate-800 tabular-nums">
                       {row.originBalance !== null ? fmtNum(row.originBalance) : "-"}
                     </td>
                   )}
-                  <td className="border border-slate-800 px-2 py-1.5 text-[8.5px] font-light text-slate-600">
+                  <td className="border border-slate-800 px-2 py-1 text-[8px] font-light text-slate-600">
                     {row.locations.slice(0, 6).join(", ")}
                     {row.locations.length > 6 ? ` (+${row.locations.length - 6})` : ""}
                   </td>
@@ -950,43 +1334,52 @@ function WorkspacePrintModalInner({
               ))}
               {skuSummaryRows.length > 0 && (
                 <tr className="bg-slate-50 font-medium text-slate-900">
-                  <td colSpan={2} className="border border-slate-800 px-2 py-1.5 uppercase text-right text-[9px] tracking-wider">
+                  <td colSpan={2} className="border border-slate-800 px-2 py-1 uppercase text-right text-[8.5px] tracking-wider">
                     Total Geral
                   </td>
-                  <td className="border border-slate-800 px-2 py-1.5 text-right tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-right tabular-nums">
                     {fmtNum(summaryStats.totalUnits)}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1.5 text-center tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-center tabular-nums">
                     {fmtNum(summaryStats.totalPallets)}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1.5 text-center tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-center tabular-nums">
                     {printableEntries.length}
                   </td>
                   {summaryStats.hasControlledOrigin && (
-                    <td className="border border-slate-800 px-2 py-1.5 text-right tabular-nums">
+                    <td className="border border-slate-800 px-2 py-1 text-right tabular-nums">
                       {fmtNum(summaryStats.totalOrigin)}
                     </td>
                   )}
-                  <td className="border border-slate-800 px-2 py-1.5" />
+                  <td className="border border-slate-800 px-2 py-1" />
                 </tr>
               )}
             </tbody>
           </table>
         </div>
       ) : (
-        /* LAYOUT 1: MANIFESTO DE CONFERÊNCIA POR POSIÇÃO + VISTA LATERAL 3D */
+        /* LAYOUT 1: MANIFESTO COMPACTO POR POSIÇÃO + REPRESENTAÇÃO 3D POR NÍVEL */
         <div
           className={cn(
-            "grid gap-3",
-            show3DSideView
+            "grid",
+            compactLayout
               ? orientation === "landscape"
-                ? "grid-cols-2"
-                : "grid-cols-1"
+                ? print3DMode === "full_drive"
+                  ? "grid-cols-2 gap-1.5"
+                  : "grid-cols-3 gap-1"
+                : print3DMode === "full_drive"
+                ? "grid-cols-1 gap-1.5"
+                : "grid-cols-2 gap-x-1.5 gap-y-1"
+              : print3DMode === "full_drive"
+              ? orientation === "landscape"
+                ? "grid-cols-2 gap-3"
+                : "grid-cols-1 gap-3"
               : "grid-cols-2 gap-x-3 gap-y-2.5"
           )}
         >
           {printableEntries.map((entry) => {
-            const snapUrl = snapshots[`${entry.snapshotKey}::v${itemsVersion}`]
+            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a3`]
+            const activeSkuFilter = highlightedSku !== "ALL" ? highlightedSku : null
 
             // Compartimento / Espaço Aberto
             if (entry.isCompartment) {
@@ -995,45 +1388,60 @@ function WorkspacePrintModalInner({
                   key={entry.entryKey}
                   className="ws-avoid-break border border-slate-800 bg-white flex flex-col"
                 >
-                  <div className="bg-[#F1F5F9] px-3 py-1.5 flex justify-between items-center border-b border-slate-800 gap-2">
-                    <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
-                      <span className="text-[12px] font-medium tracking-tight text-slate-950">
+                  <div
+                    className={cn(
+                      "bg-[#F1F5F9] flex justify-between items-center border-b border-slate-800 gap-1.5",
+                      compactLayout ? "px-2 py-0.5" : "px-3 py-1.5"
+                    )}
+                  >
+                    <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
+                      <span
+                        className={cn(
+                          "font-medium tracking-tight text-slate-950 truncate",
+                          compactLayout ? "text-[10.5px]" : "text-[12px]"
+                        )}
+                      >
                         {entry.channelTitle}
                       </span>
-                      <span className="text-[8px] font-normal uppercase px-1.5 py-0.2 bg-white border border-slate-300 text-slate-700">
-                        Espaço Aberto
+                      <span className="text-[7px] font-normal uppercase px-1 bg-white border border-slate-300 text-slate-700">
+                        Aberto
                       </span>
                       {entry.system && (
-                        <span className="text-[8px] font-normal uppercase text-slate-600">
-                          [{entry.system.code} · {entry.system.name}]
+                        <span className="text-[7px] font-normal uppercase text-slate-600">
+                          [{entry.system.code}]
                         </span>
                       )}
                     </div>
-                    <span className="text-[10px] font-medium tabular-nums shrink-0 text-slate-900">
-                      Qtd. Total: {fmtNum(entry.totalUnits)} UN
+                    <span
+                      className={cn(
+                        "font-medium tabular-nums shrink-0 text-slate-900",
+                        compactLayout ? "text-[9px]" : "text-[10px]"
+                      )}
+                    >
+                      {fmtNum(entry.totalUnits)} UN
                     </span>
                   </div>
 
                   {entry.items.length === 0 ? (
-                    <div className="p-3 text-[10px] font-light italic text-slate-500">
-                      Espaço aberto sem saldo mapeado no momento.
+                    <div className="p-2 text-[9px] font-light italic text-slate-500">
+                      Espaço aberto sem saldo mapeado.
                     </div>
                   ) : (
-                    <table className="w-full border-collapse text-[9.5px]">
+                    <table className="w-full border-collapse text-[8.5px]">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-800">
-                          <th className="px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-24">
+                          <th className="px-1.5 py-0.5 text-left font-medium text-[7.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-20">
                             SKU
                           </th>
                           {showDescriptions && (
-                            <th className="px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800">
+                            <th className="px-1.5 py-0.5 text-left font-medium text-[7.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800">
                               Descrição
                             </th>
                           )}
-                          <th className="px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-20">
+                          <th className="px-1.5 py-0.5 text-center font-medium text-[7.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-16">
                             Palete
                           </th>
-                          <th className="px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-20">
+                          <th className="px-1.5 py-0.5 text-right font-medium text-[7.5px] uppercase tracking-wider text-slate-700 w-16">
                             Qtd.
                           </th>
                         </tr>
@@ -1046,18 +1454,18 @@ function WorkspacePrintModalInner({
                               key={it.id || iIdx}
                               className={iIdx > 0 ? "border-t border-slate-200" : ""}
                             >
-                              <td className="px-2 py-1 font-medium text-slate-900 tabular-nums border-r border-slate-800">
+                              <td className="px-1.5 py-0.5 font-medium text-slate-900 tabular-nums border-r border-slate-800">
                                 {normalizeSku(it.sku)}
                               </td>
                               {showDescriptions && (
-                                <td className="px-2 py-1 text-[8.5px] font-light text-slate-700 border-r border-slate-800 truncate max-w-[200px]">
+                                <td className="px-1.5 py-0.5 text-[7.5px] font-light text-slate-700 border-r border-slate-800 truncate max-w-[160px]">
                                   {desc || "-"}
                                 </td>
                               )}
-                              <td className="px-2 py-1 text-center font-light text-[8.5px] text-slate-600 tabular-nums border-r border-slate-800">
+                              <td className="px-1.5 py-0.5 text-center font-light text-[7.5px] text-slate-600 tabular-nums border-r border-slate-800">
                                 {it.idPalete || "-"}
                               </td>
-                              <td className="px-2 py-1 text-right font-medium text-slate-900 tabular-nums">
+                              <td className="px-1.5 py-0.5 text-right font-medium text-slate-900 tabular-nums">
                                 {fmtNum(Number(it.quantidade) || 0)} UN
                               </td>
                             </tr>
@@ -1071,60 +1479,78 @@ function WorkspacePrintModalInner({
             }
 
             // Drive-In / Drive-Through / Porta-Paletes
-            // Constrói mapa por Nível -> Profundidade -> Itens do slot
             const levelNumbers = Array.from({ length: entry.levels }, (_, i) => i + 1)
+            const skuColorMap = getEntrySkuColorMap(entry)
+            const isPerLevelMode = print3DMode === "per_level"
+            const isPerLevelSkuMode = print3DMode === "per_level_sku"
+            const isFullDriveMode = print3DMode === "full_drive"
 
             return (
               <div
                 key={entry.entryKey}
                 className="ws-avoid-break border border-slate-800 bg-white flex flex-col"
               >
-                {/* Barra de cabeçalho G300 */}
-                <div className="bg-[#F1F5F9] px-3 py-1.5 flex justify-between items-center border-b border-slate-800 gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                    <span className="text-[12px] font-medium tracking-tight text-slate-950">
+                {/* Barra de cabeçalho compacta estilo G300 */}
+                <div
+                  className={cn(
+                    "bg-[#F1F5F9] flex justify-between items-center border-b border-slate-800 gap-1.5",
+                    compactLayout ? "px-2 py-0.5" : "px-3 py-1.5"
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    <span
+                      className={cn(
+                        "font-medium tracking-tight text-slate-950 truncate",
+                        compactLayout ? "text-[10.5px]" : "text-[12px]"
+                      )}
+                    >
                       {entry.channelTitle}
                     </span>
-                    <span className="text-[8.5px] font-light uppercase text-slate-600">
-                      Cap. {entry.occupiedSlotsCount}/{entry.capacity} ({entry.levels}N×{entry.depths}P)
+                    <span className="text-[7.5px] font-light uppercase text-slate-600 shrink-0">
+                      {entry.occupiedSlotsCount}/{entry.capacity} ({entry.levels}N×{entry.depths}P)
                     </span>
                     {entry.system && (
-                      <span className="inline-flex items-center gap-1 text-[8px] font-normal uppercase px-1.5 py-0.2 bg-white border border-slate-300 text-slate-700">
+                      <span className="inline-flex items-center gap-0.5 text-[7px] font-normal uppercase px-1 bg-white border border-slate-300 text-slate-700 shrink-0">
                         <span
-                          className="w-2 h-2 inline-block border border-black/20"
+                          className="w-1.5 h-1.5 inline-block border border-black/20"
                           style={{ backgroundColor: entry.system.color }}
                         />
                         {entry.system.code}
                       </span>
                     )}
                     {entry.isBlocked && (
-                      <span className="text-[8px] font-medium uppercase px-1.5 py-0.2 bg-red-50 text-red-700 border border-red-300">
-                        BLOQUEADO
+                      <span className="text-[7px] font-medium uppercase px-1 bg-red-50 text-red-700 border border-red-300">
+                        BLOQ
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] font-medium tabular-nums shrink-0 text-slate-900">
-                    Qtd. Total: {fmtNum(entry.totalUnits)} UN
+                  <span
+                    className={cn(
+                      "font-medium tabular-nums shrink-0 text-slate-900",
+                      compactLayout ? "text-[9px]" : "text-[10px]"
+                    )}
+                  >
+                    {fmtNum(entry.totalUnits)} UN
                   </span>
                 </div>
 
-                {/* Corpo: Vista Lateral 3D (Esquerda) + Grade G300 Nível×Profundidade (Direita) */}
+                {/* Corpo */}
                 <div
                   className={cn(
-                    "p-2 gap-2.5 items-start",
-                    show3DSideView ? "grid grid-cols-[220px_1fr]" : "block"
+                    compactLayout ? "p-0.5" : "p-2",
+                    isFullDriveMode ? "grid grid-cols-[185px_1fr] gap-1.5 items-start" : "block"
                   )}
                 >
-                  {show3DSideView && (
-                    <div className="flex flex-col border border-slate-300 bg-slate-50 p-1.5">
-                      <div className="flex items-center justify-between text-[7.5px] font-medium uppercase tracking-wider text-slate-600 mb-1">
-                        <span>Vista Lateral 3D</span>
-                        <span className="font-normal text-sky-700">Entrada → Fundo</span>
+                  {isFullDriveMode && (
+                    <div className="flex flex-col border border-slate-300 bg-slate-50 p-1">
+                      <div className="flex items-center justify-between text-[7px] font-medium uppercase tracking-wider text-slate-600 mb-0.5">
+                        <span>Vista 3D</span>
+                        <span className="font-normal text-sky-700">Fundo → Entrada</span>
                       </div>
-                      {snapUrl ? (
+                      {fullSnapUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={snapUrl}
+                          src={fullSnapUrl}
                           alt={`Vista lateral 3D de ${entry.channelTitle}`}
                           className="w-full h-auto block rounded border border-slate-200 bg-white"
                         />
@@ -1136,189 +1562,292 @@ function WorkspacePrintModalInner({
                           systemColor={entry.system?.color}
                         />
                       )}
-                      <div className="mt-1 flex items-center justify-between text-[7.5px] font-light text-slate-500">
-                        <span>P1 (Entrada)</span>
-                        <span>P{entry.depths} (Fundo)</span>
+                      <div className="mt-0.5 flex items-center justify-between text-[7px] font-light text-slate-500">
+                        <span>P{entry.depthLabels[entry.depths - 1] || entry.depths} (Fundo)</span>
+                        <span>P{entry.depthLabels[0] || 1} (Entr.)</span>
                       </div>
                     </div>
                   )}
 
                   {/* Matriz de Níveis e Profundidades (Estilo Manifesto G300) */}
-                  <div className="space-y-1 min-w-0">
+                  <div className={cn("min-w-0", compactLayout ? "space-y-[2px]" : "space-y-1")}>
                     {levelNumbers.map((lvl) => {
                       const lvlLabel = entry.levelLabels[lvl - 1] || `${lvl}`
-                      const levelItems = entry.items.filter(
-                        (it) => Math.max(1, Math.min(entry.levels, Number(it.nivel) || 1)) === lvl
+                      const mergedGroups = buildChannelLevelGroups(
+                        entry,
+                        lvl,
+                        showEmptyChecklist,
+                        renderDescription,
+                        skuColorMap
                       )
 
-                      // Agrupa itens por profundidade real (1..depths)
-                      const palletByDepth = new Map<number, PrintableSlotItem[]>()
-                      levelItems.forEach((it) => {
-                        const dep = Math.max(
-                          1,
-                          Math.min(entry.depths, Number(it.profundidade) || 1)
-                        )
-                        if (!palletByDepth.has(dep)) palletByDepth.set(dep, [])
-                        const sku = normalizeSku(it.sku) || "SEM SKU"
-                        palletByDepth.get(dep)!.push({
-                          sku,
-                          descricao: renderDescription(sku, it.descricao),
-                          quantidade: Number(it.quantidade) || 0,
-                          idPalete: it.idPalete,
-                          isAvaria: it.customValues?.isAvaria === true || it.customValues?.isAvaria === "true",
-                          tipoAvaria:
-                            typeof it.customValues?.tipoAvaria === "string"
-                              ? it.customValues.tipoAvaria
-                              : undefined,
-                          observacao:
-                            typeof it.customValues?.observacao === "string"
-                              ? it.customValues.observacao
-                              : undefined,
-                        })
-                      })
-
-                      if (!showEmptyChecklist && palletByDepth.size === 0) {
+                      if (!showEmptyChecklist && mergedGroups.length === 0) {
                         return null
                       }
 
-                      type DepthGroup = {
-                        depths: number[]
-                        items: PrintableSlotItem[]
-                        isEmpty: boolean
-                      }
-                      const mergedGroups: DepthGroup[] = []
+                      // Mapeamento de cores dos slots ativos deste nível (para modo per_level)
+                      const levelSlotColors: Record<string, string> = {}
+                      const levelActiveDepths: number[] = []
+                      entry.items.forEach((it) => {
+                        const itLvl = Math.max(1, Math.min(entry.levels, Number(it.nivel) || 1))
+                        if (itLvl !== lvl || (Number(it.quantidade) || 0) <= 0) return
+                        const itSku = normalizeSku(it.sku) || "SEM SKU"
+                        if (activeSkuFilter && itSku !== activeSkuFilter) return
+                        const dep = Math.max(1, Math.min(entry.depths, Number(it.profundidade) || 1))
+                        levelActiveDepths.push(dep)
+                        levelSlotColors[`${lvl}_${dep}`] = skuColorMap.get(itSku) || "#f59e0b"
+                      })
 
-                      if (showEmptyChecklist) {
-                        // Lista todas as profundidades individualmente, inclusive vazias, para conferência física
-                        for (let d = 1; d <= entry.depths; d++) {
-                          const slotItems = (palletByDepth.get(d) || []).sort((a, b) =>
-                            a.sku.localeCompare(b.sku)
-                          )
-                          mergedGroups.push({
-                            depths: [d],
-                            items: slotItems,
-                            isEmpty: slotItems.length === 0,
-                          })
-                        }
-                      } else {
-                        // Agrupa profundidades contíguas idênticas (ex: P 1, 2) como no G300
-                        const sortedDepths = Array.from(palletByDepth.keys()).sort((a, b) => a - b)
-                        sortedDepths.forEach((d) => {
-                          const currentItems = [...(palletByDepth.get(d) || [])].sort((a, b) =>
-                            a.sku.localeCompare(b.sku)
-                          )
-                          const key = currentItems
-                            .map((i) => `${i.sku}_${i.quantidade}_${i.idPalete || ""}`)
-                            .join("|")
-                          const lastGroup = mergedGroups[mergedGroups.length - 1]
-                          const lastKey = lastGroup
-                            ? lastGroup.items
-                                .map((i) => `${i.sku}_${i.quantidade}_${i.idPalete || ""}`)
-                                .join("|")
-                            : null
-
-                          if (
-                            lastGroup &&
-                            !lastGroup.isEmpty &&
-                            key === lastKey &&
-                            lastGroup.depths[lastGroup.depths.length - 1] === d - 1
-                          ) {
-                            lastGroup.depths.push(d)
-                          } else {
-                            mergedGroups.push({
-                              depths: [d],
-                              items: currentItems,
-                              isEmpty: false,
-                            })
-                          }
-                        })
-                      }
+                      const perLevelSnapUrl =
+                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a3`]
 
                       return (
-                        <div key={lvl} className="flex items-stretch gap-1">
-                          <div className="w-8 border border-slate-800 flex items-center justify-center shrink-0 bg-slate-50">
-                            <span className="text-[9px] font-medium text-slate-800 tabular-nums">
+                        <div key={lvl} className="flex items-stretch gap-0.5">
+                          <div
+                            className={cn(
+                              "border border-slate-800 flex items-center justify-center shrink-0 bg-slate-50",
+                              compactLayout ? "w-4" : "w-6"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "font-medium text-slate-800 tabular-nums",
+                                compactLayout ? "text-[7.5px]" : "text-[8.5px]"
+                              )}
+                            >
                               N{lvlLabel}
                             </span>
                           </div>
 
                           <div className="flex-1 space-y-[-1px] min-w-0">
                             {mergedGroups.map((group, gIdx) => {
-                              const depthText = group.depths
+                              const depthText = [...group.depths]
+                                .sort((a, b) => b - a)
                                 .map((d) => entry.depthLabels[d - 1] || d)
-                                .join(", ")
+                                .join(",")
                               const isMix = group.items.length > 1
+                              const depthsKey = group.depths.join(",")
+                              const perGroupSnapUrl =
+                                snapshots[
+                                  `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a3`
+                                ]
+                              const isMatchedByFilter =
+                                !activeSkuFilter ||
+                                group.items.some((i) => i.sku === activeSkuFilter)
 
                               return (
                                 <div
                                   key={gIdx}
-                                  className="flex border border-slate-800 min-h-[1.25rem] items-stretch"
+                                  className={cn(
+                                    "flex border border-slate-800 items-stretch",
+                                    isPerLevelSkuMode
+                                      ? compactLayout
+                                        ? "min-h-[40px]"
+                                        : "min-h-[50px]"
+                                      : compactLayout
+                                      ? "min-h-[0.95rem]"
+                                      : "min-h-[1.15rem]",
+                                    !isMatchedByFilter && "opacity-45"
+                                  )}
                                 >
-                                  <div className="w-16 border-r border-slate-800 px-1 flex items-center justify-center shrink-0 bg-white">
-                                    <span className="text-[9px] font-normal uppercase text-slate-700 tabular-nums">
+                                  <div
+                                    className={cn(
+                                      "border-r border-slate-800 px-0.5 flex items-center justify-center shrink-0 bg-white",
+                                      compactLayout ? "w-7" : "w-11"
+                                    )}
+                                  >
+                                    <span
+                                      className={cn(
+                                        "font-normal uppercase text-slate-700 tabular-nums text-center leading-none",
+                                        compactLayout ? "text-[7px]" : "text-[8px]"
+                                      )}
+                                    >
                                       P {depthText}
                                     </span>
                                   </div>
 
                                   {group.isEmpty ? (
-                                    <div className="flex-1 px-2 py-0.5 flex items-center justify-between gap-2 text-[8.5px] font-light text-slate-500">
-                                      <span className="italic">--- VAZIO ---</span>
-                                      <span className="tabular-nums">
-                                        Cód: ____________ &nbsp; Qtd: ______
+                                    <div
+                                      className={cn(
+                                        "flex-1 px-1.5 py-0.5 flex items-center justify-between gap-1 font-light text-slate-500",
+                                        compactLayout ? "text-[7.5px]" : "text-[8.5px]",
+                                        isPerLevelSkuMode && "border-r border-slate-800"
+                                      )}
+                                    >
+                                      <span className="italic">VAZIO</span>
+                                      <span className="tabular-nums truncate">
+                                        Cód: ______ Qtd: ____
                                       </span>
                                     </div>
                                   ) : (
-                                    <div className="flex-1 flex flex-col min-w-0">
-                                      {group.items.map((item, iIdx) => (
-                                        <div
-                                          key={iIdx}
-                                          className={cn(
-                                            "flex flex-1 items-center",
-                                            iIdx > 0 && "border-t border-slate-800"
-                                          )}
-                                        >
-                                          <div className="flex-1 px-2 py-0.5 border-r border-slate-800 min-w-0">
-                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                              <span className="text-[9.5px] font-medium uppercase tracking-tight text-slate-900">
-                                                CÓD: {item.sku}
-                                              </span>
-                                              {isMix && iIdx === 0 && (
-                                                <span className="text-[7px] font-medium uppercase px-1 border border-amber-400 bg-amber-50 text-amber-900">
-                                                  MIX
-                                                </span>
+                                    <div
+                                      className={cn(
+                                        "flex-1 flex flex-col min-w-0",
+                                        isPerLevelSkuMode && "border-r border-slate-800"
+                                      )}
+                                    >
+                                      {group.items.map((item, iIdx) => {
+                                        const itemColor =
+                                          skuColorMap.get(item.sku) || group.color || "#f59e0b"
+                                        return (
+                                          <div
+                                            key={iIdx}
+                                            className={cn(
+                                              "flex flex-1 items-center min-w-0",
+                                              iIdx > 0 && "border-t border-slate-800"
+                                            )}
+                                          >
+                                            <div
+                                              className={cn(
+                                                "flex-1 border-r border-slate-800 min-w-0 flex items-center gap-1",
+                                                compactLayout ? "px-1 py-[1px]" : "px-1.5 py-0.5"
                                               )}
-                                              {item.isAvaria && (
-                                                <span className="text-[7px] font-medium uppercase px-1 border border-red-400 text-red-700 bg-red-50">
-                                                  {item.tipoAvaria || "AVARIA"}
+                                            >
+                                              {(isPerLevelMode || isPerLevelSkuMode) && (
+                                                <span
+                                                  className="w-1.5 h-3 rounded-[1px] shrink-0"
+                                                  style={{ backgroundColor: itemColor }}
+                                                />
+                                              )}
+                                              <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1 flex-wrap">
+                                                  <span
+                                                    className={cn(
+                                                      "font-medium uppercase tracking-tight text-slate-900 truncate",
+                                                      compactLayout ? "text-[8px]" : "text-[9px]"
+                                                    )}
+                                                  >
+                                                    {item.sku}
+                                                  </span>
+                                                  {isMix && iIdx === 0 && (
+                                                    <span className="text-[6.5px] font-medium uppercase px-0.5 border border-amber-400 bg-amber-50 text-amber-900 leading-none">
+                                                      MIX
+                                                    </span>
+                                                  )}
+                                                  {item.isAvaria && (
+                                                    <span className="text-[6.5px] font-medium uppercase px-0.5 border border-red-400 text-red-700 bg-red-50 leading-none">
+                                                      {item.tipoAvaria || "AV"}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                {showDescriptions && item.descricao && (
+                                                  <div
+                                                    className={cn(
+                                                      "font-light text-slate-500 truncate leading-tight",
+                                                      compactLayout ? "text-[6.8px]" : "text-[7.5px]"
+                                                    )}
+                                                  >
+                                                    {item.descricao}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            </div>
+                                            <div
+                                              className={cn(
+                                                "flex flex-col items-end justify-center shrink-0 leading-none",
+                                                compactLayout ? "w-10 px-1" : "w-14 px-1.5"
+                                              )}
+                                            >
+                                              <span
+                                                className={cn(
+                                                  "font-medium tabular-nums text-slate-900",
+                                                  compactLayout ? "text-[8px]" : "text-[9px]"
+                                                )}
+                                              >
+                                                {fmtNum(item.quantidade)}
+                                              </span>
+                                              {group.depths.length > 1 && (
+                                                <span className="text-[6px] font-light tabular-nums text-slate-500 mt-[1px]">
+                                                  {item.slotQtys &&
+                                                  item.slotQtys.length > 1 &&
+                                                  item.slotQtys.every((q) => q === item.slotQtys![0])
+                                                    ? `${group.depths.length}×${fmtNum(item.slotQtys[0])}`
+                                                    : `${group.depths.length} pal.`}
                                                 </span>
                                               )}
                                             </div>
-                                            {showDescriptions && item.descricao && (
-                                              <div className="text-[8px] font-light text-slate-600 truncate leading-tight">
-                                                {item.descricao}
-                                              </div>
-                                            )}
                                           </div>
-                                          <div className="w-20 px-2 py-0.5 flex items-center justify-end shrink-0">
-                                            <span className="text-[10.5px] font-medium tabular-nums text-slate-900">
-                                              {fmtNum(item.quantidade)} UN
-                                            </span>
-                                          </div>
-                                        </div>
-                                      ))}
+                                        )
+                                      })}
+                                    </div>
+                                  )}
+
+                                  {/* Miniatura 3D POR NÍVEL + CÓDIGO (isolando apenas este nível e código; demais quase transparentes + mini setas) */}
+                                  {isPerLevelSkuMode && (
+                                    <div
+                                      className={cn(
+                                        "shrink-0 bg-white flex items-center justify-center p-[1px]",
+                                        compactLayout ? "w-[82px]" : "w-[96px]"
+                                      )}
+                                      title={`Nível ${lvlLabel} · P ${depthText} · Mini setas indicando Produto, Nível e Profundidade`}
+                                    >
+                                      {perGroupSnapUrl ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                          src={perGroupSnapUrl}
+                                          alt={`3D N${lvlLabel} P${depthText}`}
+                                          className={cn(
+                                            "w-full h-auto block object-contain",
+                                            compactLayout ? "max-h-[44px]" : "max-h-[54px]"
+                                          )}
+                                        />
+                                      ) : (
+                                        <DriveInSideSvgFallback
+                                          levels={entry.levels}
+                                          depths={entry.depths}
+                                          items={entry.items}
+                                          highlightLevel={lvl}
+                                          highlightDepths={group.isEmpty || !isMatchedByFilter ? [] : group.depths}
+                                          highlightColor={group.color}
+                                          compact
+                                        />
+                                      )}
                                     </div>
                                   )}
                                 </div>
                               )
                             })}
                           </div>
+
+                          {/* Miniatura 3D POR NÍVEL (uma única por nível, mostrando todos os SKUs do nível coloridos + mini setas) */}
+                          {isPerLevelMode && (
+                            <div
+                              className={cn(
+                                "border border-slate-800 bg-white flex items-center justify-center p-[1px] shrink-0",
+                                compactLayout ? "w-[84px]" : "w-[98px]"
+                              )}
+                              title={`Vista 3D isolada do Nível ${lvlLabel} com mini setas de Produto, Nível e Profundidade`}
+                            >
+                              {perLevelSnapUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={perLevelSnapUrl}
+                                  alt={`3D Nível ${lvlLabel}`}
+                                  className={cn(
+                                    "w-full h-auto block object-contain",
+                                    compactLayout ? "max-h-[46px]" : "max-h-[56px]"
+                                  )}
+                                />
+                              ) : (
+                                <DriveInSideSvgFallback
+                                  levels={entry.levels}
+                                  depths={entry.depths}
+                                  items={entry.items}
+                                  highlightLevel={lvl}
+                                  highlightDepths={activeSkuFilter ? levelActiveDepths : null}
+                                  slotColors={levelSlotColors}
+                                  compact
+                                />
+                              )}
+                            </div>
+                          )}
                         </div>
                       )
                     })}
 
                     {entry.totalUnits === 0 && !showEmptyChecklist && (
-                      <div className="border border-dashed border-slate-300 p-2.5 text-[9.5px] font-light text-slate-500 text-center italic">
-                        Canal livre — 0 paletes ocupados ({entry.capacity} posições disponíveis)
+                      <div className="border border-dashed border-slate-300 p-2 text-[8.5px] font-light text-slate-500 text-center italic">
+                        Canal livre — 0 paletes ocupados ({entry.capacity} posições)
                       </div>
                     )}
                   </div>
@@ -1331,11 +1860,11 @@ function WorkspacePrintModalInner({
 
       {/* Quadro de Ocorrências / Divergências na Conferência (Estilo DriveInGrid G300) */}
       {showDivergenceTable && layoutMode === "manifesto" && (
-        <div className="ws-avoid-break mt-4 border-t border-slate-900 pt-2.5">
-          <div className="text-[9px] font-medium uppercase tracking-wider text-slate-800 mb-1.5">
+        <div className="ws-avoid-break mt-3 border-t border-slate-900 pt-2">
+          <div className="text-[8.5px] font-medium uppercase tracking-wider text-slate-800 mb-1">
             Ocorrências / Divergências na Conferência Física
           </div>
-          <table className="w-full border-collapse border border-slate-800 text-[9px]">
+          <table className="w-full border-collapse border border-slate-800 text-[8.5px]">
             <thead>
               <tr className="bg-slate-100/80">
                 <th className="border border-slate-800 p-1 text-left font-medium text-slate-700 w-28">Posição / Canal</th>
@@ -1347,7 +1876,7 @@ function WorkspacePrintModalInner({
             </thead>
             <tbody>
               {[1, 2, 3, 4].map((row) => (
-                <tr key={row} className="h-5">
+                <tr key={row} className="h-4.5">
                   <td className="border border-slate-800 p-1" />
                   <td className="border border-slate-800 p-1" />
                   <td className="border border-slate-800 p-1" />
@@ -1357,14 +1886,19 @@ function WorkspacePrintModalInner({
               ))}
             </tbody>
           </table>
-          <div className="mt-3 flex justify-between text-[8.5px] font-light text-slate-600">
+          <div className="mt-2.5 flex justify-between text-[8px] font-light text-slate-600">
             <span>Conferente: _______________________________________</span>
             <span>Data / Turno: ____/____/______ · Turno: ____</span>
           </div>
         </div>
       )}
 
-      <div className="mt-5 pt-2 border-t border-slate-200 flex items-center justify-between text-[8px] font-light text-slate-500 uppercase tracking-wider">
+      <div
+        className={cn(
+          "border-t border-slate-200 flex items-center justify-between text-[7.5px] font-light text-slate-500 uppercase tracking-wider",
+          compactLayout ? "mt-1.5 pt-1" : "mt-3 pt-1.5"
+        )}
+      >
         <span>Documento operacional para conferência física — {(workspaceName || "Workspace").toUpperCase()}</span>
         <span>Impresso em {new Date().toLocaleDateString("pt-BR")}</span>
       </div>
@@ -1409,7 +1943,7 @@ function WorkspacePrintModalInner({
                 break-inside: avoid;
               }
               @page {
-                margin: 0.75cm;
+                margin: ${compactLayout ? "0.4cm" : "0.75cm"};
                 size: ${orientation};
               }
             }
@@ -1563,21 +2097,71 @@ function WorkspacePrintModalInner({
                 </span>
 
                 {layoutMode === "manifesto" && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-semibold text-slate-300 flex items-center gap-1.5">
+                      <Compass size={13} className="text-sky-400" />
+                      <span>Representação 3D (Drive-In)</span>
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {(
+                        [
+                          { id: "per_level_sku", label: "Por Nível + Cód." },
+                          { id: "per_level", label: "Por Nível" },
+                          { id: "full_drive", label: "Drive Completo" },
+                          { id: "none", label: "Sem 3D" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPrint3DMode(opt.id)}
+                          className={cn(
+                            "px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer text-center",
+                            print3DMode === opt.id
+                              ? "bg-sky-950/70 border-sky-500/80 text-sky-200"
+                              : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {print3DMode !== "none" && availableSkus.length > 0 && (
+                      <div className="pt-0.5">
+                        <select
+                          value={highlightedSku}
+                          onChange={(e) => setHighlightedSku(e.target.value)}
+                          className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-100 focus:outline-none focus:border-sky-500"
+                          title="Destacar um código específico em 3D e deixar os demais códigos quase transparentes"
+                        >
+                          <option value="ALL">
+                            3D: {print3DMode === "per_level_sku" ? "Isolar código de cada linha" : "Todos os códigos do nível"}
+                          </option>
+                          {availableSkus.map((sku) => (
+                            <option key={sku} value={sku}>
+                              Destacar SKU: {sku}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {layoutMode === "manifesto" && (
                   <button
                     type="button"
-                    onClick={() => setShow3DSideView((v) => !v)}
+                    onClick={() => setCompactLayout((v) => !v)}
                     className={cn(
                       "w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer",
-                      show3DSideView
-                        ? "bg-sky-950/50 border-sky-700/70 text-sky-200 font-semibold"
+                      compactLayout
+                        ? "bg-slate-800 border-slate-600 text-white font-semibold"
                         : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
                     )}
                   >
-                    <span className="flex items-center gap-2">
-                      <Compass size={14} className="text-sky-400" />
-                      <span>Vista Lateral 3D (Drive-In)</span>
-                    </span>
-                    {show3DSideView ? <CheckSquare size={15} /> : <Square size={15} />}
+                    <span>Layout Compacto (2 Colunas)</span>
+                    {compactLayout ? <CheckSquare size={15} /> : <Square size={15} />}
                   </button>
                 )}
 

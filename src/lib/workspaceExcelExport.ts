@@ -537,7 +537,7 @@ export async function exportWorkspaceToExcel({
       const depthDimItems = generateDimensionItems(
         depths,
         objDepCfg.sequenceType,
-        objDepCfg.orientation,
+        "front_to_back",
         objDepCfg.prefix,
         objDepCfg.suffix,
         objDepCfg.paddingDigits,

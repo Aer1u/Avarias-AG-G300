@@ -184,7 +184,10 @@ export function MapeamentoDriveInGrid({
   }
 
   const getDepthLabel = (d: number): string => {
-    const idx = d - 1
+    const isReversed =
+      depthConfig?.orientation === "back_to_front" ||
+      depthConfig?.orientation === "right_to_left"
+    const idx = isReversed ? depths.length - d : d - 1
     if (resolvedDepthItems && resolvedDepthItems[idx]) {
       return resolvedDepthItems[idx].identifier
     }

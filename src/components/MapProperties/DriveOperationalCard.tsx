@@ -931,7 +931,7 @@ export default function DriveOperationalCard({
                               </span>
                               <div className="grid grid-flow-col auto-cols-fr gap-1 flex-1">
                                 {Array.from({ length: depth }, (_, dIdx) => {
-                                  const depNum = dIdx + 1
+                                  const depNum = depth - dIdx
                                   const isOccupied = realOccupiedSlots.some(
                                     (p) => p.level === lvlNum && p.depth === depNum
                                   )
