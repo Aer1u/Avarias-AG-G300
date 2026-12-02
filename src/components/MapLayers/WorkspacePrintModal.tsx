@@ -908,7 +908,7 @@ function WorkspacePrintModalInner({
         }
 
         requests.push({
-          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a6`,
+          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a7`,
           object: entry.object,
           channelId: entry.channel?.id || entry.channel?.code || null,
           levelsCount: entry.levels,
@@ -955,7 +955,7 @@ function WorkspacePrintModalInner({
           })
 
           requests.push({
-            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a6`,
+            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a7`,
             object: entry.object,
             channelId: entry.channel?.id || entry.channel?.code || null,
             levelsCount: entry.levels,
@@ -983,7 +983,7 @@ function WorkspacePrintModalInner({
               : group.primarySku
 
             requests.push({
-              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a6`,
+              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a7`,
               object: entry.object,
               channelId: entry.channel?.id || entry.channel?.code || null,
               levelsCount: entry.levels,
@@ -1404,7 +1404,7 @@ function WorkspacePrintModalInner({
           )}
         >
           {printableEntries.map((entry) => {
-            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a6`]
+            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a7`]
             const activeSkuFilter = highlightedSku !== "ALL" ? highlightedSku : null
 
             // Compartimento / Espaço Aberto
@@ -1626,14 +1626,14 @@ function WorkspacePrintModalInner({
                       })
 
                       const perLevelSnapUrl =
-                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a6`]
+                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a7`]
 
                       return (
                         <div
                           key={lvl}
                           className={cn(
                             "flex items-stretch gap-0.5",
-                            isPerLevelMode && (compactLayout ? "min-h-[82px]" : "min-h-[100px]")
+                            isPerLevelMode && (compactLayout ? "min-h-[92px]" : "min-h-[112px]")
                           )}
                         >
                           <div
@@ -1657,195 +1657,204 @@ function WorkspacePrintModalInner({
                             )}
                           </div>
 
-                          <div className={cn("flex-1 min-w-0", isPerLevelMode ? "flex flex-col" : "space-y-[-1px]")}>
-                            {mergedGroups.map((group, gIdx) => {
-                              const depthText = [...group.depths]
-                                .sort((a, b) => b - a)
-                                .map((d) => entry.depthLabels[d - 1] || d)
-                                .join(",")
-                              const isMix = group.items.length > 1
-                              const depthsKey = group.depths.join(",")
-                              const perGroupSnapUrl =
-                                snapshots[
-                                  `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a6`
-                                ]
-                              const isMatchedByFilter =
-                                !activeSkuFilter ||
-                                group.items.some((i) => i.sku === activeSkuFilter)
+                          <div className="flex-1 min-w-0 flex flex-col">
+                            <table className="w-full grow shrink-0 basis-auto border-collapse table-fixed bg-white">
+                              <colgroup>
+                                <col className={compactLayout ? "w-7" : "w-10"} />
+                                <col />
+                                <col className={compactLayout ? "w-10" : "w-13"} />
+                                {isPerLevelSkuMode && (
+                                  <col className={compactLayout ? "w-[150px]" : "w-[186px]"} />
+                                )}
+                              </colgroup>
+                              <tbody>
+                                {mergedGroups.map((group, gIdx) => {
+                                  const depthText = [...group.depths]
+                                    .sort((a, b) => b - a)
+                                    .map((d) => entry.depthLabels[d - 1] || d)
+                                    .join(",")
+                                  const isMix = group.items.length > 1
+                                  const depthsKey = group.depths.join(",")
+                                  const perGroupSnapUrl =
+                                    snapshots[
+                                      `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a7`
+                                    ]
+                                  const isMatchedByFilter =
+                                    !activeSkuFilter ||
+                                    group.items.some((i) => i.sku === activeSkuFilter)
 
-                              return (
-                                <div
-                                  key={gIdx}
-                                  className={cn(
-                                    "flex border border-slate-800 items-stretch",
-                                    isPerLevelMode && "grow shrink-0 basis-auto -mt-[1px] first:mt-0",
-                                    isPerLevelSkuMode
-                                      ? compactLayout
-                                        ? "min-h-[72px]"
-                                        : "min-h-[88px]"
-                                      : compactLayout
-                                      ? "min-h-[1rem]"
-                                      : "min-h-[1.2rem]",
-                                    !isMatchedByFilter && "opacity-45"
-                                  )}
-                                >
-                                  <div
-                                    className={cn(
-                                      "border-r border-slate-800 px-0.5 flex items-center justify-center shrink-0 bg-white",
-                                      compactLayout ? "w-7" : "w-11"
-                                    )}
-                                  >
-                                    <span
-                                      className={cn(
-                                        "font-normal uppercase text-slate-700 tabular-nums text-center leading-none",
-                                        compactLayout ? "text-[7px]" : "text-[8px]"
-                                      )}
-                                    >
-                                      P {depthText}
-                                    </span>
-                                  </div>
+                                  const renderPerGroup3DCell = () =>
+                                    isPerLevelSkuMode ? (
+                                      <td
+                                        rowSpan={group.isEmpty ? 1 : group.items.length}
+                                        className="border border-slate-800 bg-white p-[2px] align-middle text-center"
+                                        title={`Nível ${lvlLabel} · P ${depthText} · Mini setas indicando Produto, Nível e Profundidade`}
+                                      >
+                                        <div
+                                          className={cn(
+                                            "flex items-center justify-center w-full",
+                                            compactLayout ? "min-h-[76px]" : "min-h-[92px]"
+                                          )}
+                                        >
+                                          {perGroupSnapUrl ? (
+                                            // eslint-disable-next-line @next/next/no-img-element
+                                            <img
+                                              src={perGroupSnapUrl}
+                                              alt={`3D N${lvlLabel} P${depthText}`}
+                                              className={cn(
+                                                "w-full h-auto block object-contain",
+                                                compactLayout ? "max-h-[104px]" : "max-h-[128px]"
+                                              )}
+                                            />
+                                          ) : (
+                                            <DriveInSideSvgFallback
+                                              levels={entry.levels}
+                                              depths={entry.depths}
+                                              items={entry.items}
+                                              highlightLevel={lvl}
+                                              highlightDepths={
+                                                group.isEmpty || !isMatchedByFilter ? [] : group.depths
+                                              }
+                                              highlightColor={group.color}
+                                              compact
+                                            />
+                                          )}
+                                        </div>
+                                      </td>
+                                    ) : null
 
-                                  {group.isEmpty ? (
-                                    <div
-                                      className={cn(
-                                        "flex-1 px-1.5 py-0.5 flex items-center justify-between gap-1 font-light text-slate-500",
-                                        compactLayout ? "text-[7.5px]" : "text-[8.5px]",
-                                        isPerLevelSkuMode && "border-r border-slate-800"
-                                      )}
-                                    >
-                                      <span className="italic">VAZIO</span>
-                                      <span className="tabular-nums truncate">
-                                        Cód: ______ Qtd: ____
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div
-                                      className={cn(
-                                        "flex-1 flex flex-col min-w-0",
-                                        isPerLevelSkuMode && "border-r border-slate-800"
-                                      )}
-                                    >
-                                      {group.items.map((item, iIdx) => {
-                                        const itemColor =
-                                          skuColorMap.get(item.sku) || group.color || "#f59e0b"
-                                        return (
-                                          <div
-                                            key={iIdx}
+                                  if (group.isEmpty) {
+                                    return (
+                                      <tr
+                                        key={gIdx}
+                                        className={cn(!isMatchedByFilter && "opacity-45")}
+                                      >
+                                        <td
+                                          className={cn(
+                                            "border border-slate-800 px-0.5 py-0.5 text-center align-middle bg-white font-normal uppercase text-slate-700 tabular-nums leading-none",
+                                            compactLayout ? "text-[7px]" : "text-[8px]"
+                                          )}
+                                        >
+                                          P {depthText}
+                                        </td>
+                                        <td
+                                          colSpan={2}
+                                          className={cn(
+                                            "border border-slate-800 px-1.5 py-1 align-middle font-light text-slate-500",
+                                            compactLayout ? "text-[7.5px]" : "text-[8.5px]"
+                                          )}
+                                        >
+                                          <div className="flex items-center justify-between gap-1 min-w-0">
+                                            <span className="italic shrink-0">VAZIO</span>
+                                            <span className="tabular-nums truncate">
+                                              Cód: ______ Qtd: ____
+                                            </span>
+                                          </div>
+                                        </td>
+                                        {renderPerGroup3DCell()}
+                                      </tr>
+                                    )
+                                  }
+
+                                  return group.items.map((item, iIdx) => {
+                                    const itemColor =
+                                      skuColorMap.get(item.sku) || group.color || "#f59e0b"
+                                    return (
+                                      <tr
+                                        key={`${gIdx}-${iIdx}`}
+                                        className={cn(!isMatchedByFilter && "opacity-45")}
+                                      >
+                                        {iIdx === 0 && (
+                                          <td
+                                            rowSpan={group.items.length}
                                             className={cn(
-                                              "flex grow shrink-0 basis-auto items-stretch min-w-0",
-                                              iIdx > 0 && "border-t border-slate-800"
+                                              "border border-slate-800 px-0.5 py-0.5 text-center align-middle bg-white font-normal uppercase text-slate-700 tabular-nums leading-tight break-words",
+                                              compactLayout ? "text-[7px]" : "text-[8px]"
                                             )}
                                           >
-                                            <div
-                                              className={cn(
-                                                "flex-1 border-r border-slate-800 min-w-0 flex items-center gap-1",
-                                                compactLayout ? "px-1 py-[2px]" : "px-1.5 py-0.5"
-                                              )}
-                                            >
-                                              {(isPerLevelMode || isPerLevelSkuMode) && (
+                                            P {depthText}
+                                          </td>
+                                        )}
+                                        <td
+                                          className={cn(
+                                            "border border-slate-800 align-middle",
+                                            compactLayout ? "px-1 py-[2px]" : "px-1.5 py-0.5"
+                                          )}
+                                        >
+                                          <div className="flex items-center gap-1 min-w-0 w-full">
+                                            {(isPerLevelMode || isPerLevelSkuMode) && (
+                                              <span
+                                                className="w-1.5 h-3 rounded-[1px] shrink-0"
+                                                style={{ backgroundColor: itemColor }}
+                                              />
+                                            )}
+                                            <div className="min-w-0 flex-1 overflow-hidden">
+                                              <div className="flex items-center gap-1 flex-wrap">
                                                 <span
-                                                  className="w-1.5 h-3 rounded-[1px] shrink-0"
-                                                  style={{ backgroundColor: itemColor }}
-                                                />
-                                              )}
-                                              <div className="min-w-0 flex-1">
-                                                <div className="flex items-center gap-1 flex-wrap">
-                                                  <span
-                                                    className={cn(
-                                                      "font-medium uppercase tracking-tight text-slate-900 truncate",
-                                                      compactLayout ? "text-[8px]" : "text-[9px]"
-                                                    )}
-                                                  >
-                                                    {item.sku}
+                                                  className={cn(
+                                                    "font-medium uppercase tracking-tight text-slate-900 truncate max-w-full",
+                                                    compactLayout ? "text-[8px]" : "text-[9px]"
+                                                  )}
+                                                >
+                                                  {item.sku}
+                                                </span>
+                                                {isMix && iIdx === 0 && (
+                                                  <span className="text-[6.5px] font-medium uppercase px-0.5 border border-amber-400 bg-amber-50 text-amber-900 leading-none shrink-0">
+                                                    MIX
                                                   </span>
-                                                  {isMix && iIdx === 0 && (
-                                                    <span className="text-[6.5px] font-medium uppercase px-0.5 border border-amber-400 bg-amber-50 text-amber-900 leading-none">
-                                                      MIX
-                                                    </span>
-                                                  )}
-                                                  {item.isAvaria && (
-                                                    <span className="text-[6.5px] font-medium uppercase px-0.5 border border-red-400 text-red-700 bg-red-50 leading-none">
-                                                      {item.tipoAvaria || "AV"}
-                                                    </span>
-                                                  )}
-                                                </div>
-                                                {showDescriptions && item.descricao && (
-                                                  <div
-                                                    className={cn(
-                                                      "font-light text-slate-500 truncate leading-tight",
-                                                      compactLayout ? "text-[6.8px]" : "text-[7.5px]"
-                                                    )}
-                                                  >
-                                                    {item.descricao}
-                                                  </div>
+                                                )}
+                                                {item.isAvaria && (
+                                                  <span className="text-[6.5px] font-medium uppercase px-0.5 border border-red-400 text-red-700 bg-red-50 leading-none shrink-0">
+                                                    {item.tipoAvaria || "AV"}
+                                                  </span>
                                                 )}
                                               </div>
-                                            </div>
-                                            <div
-                                              className={cn(
-                                                "flex flex-col items-end justify-center shrink-0 leading-none",
-                                                compactLayout ? "w-9 px-1" : "w-13 px-1.5"
-                                              )}
-                                            >
-                                              <span
-                                                className={cn(
-                                                  "font-medium tabular-nums text-slate-900",
-                                                  compactLayout ? "text-[8px]" : "text-[9px]"
-                                                )}
-                                              >
-                                                {fmtNum(item.quantidade)}
-                                              </span>
-                                              {group.depths.length > 1 && (
-                                                <span className="text-[6px] font-light tabular-nums text-slate-500 mt-[1px]">
-                                                  {item.slotQtys &&
-                                                  item.slotQtys.length > 1 &&
-                                                  item.slotQtys.every((q) => q === item.slotQtys![0])
-                                                    ? `${group.depths.length}×${fmtNum(item.slotQtys[0])}`
-                                                    : `${group.depths.length} pal.`}
-                                                </span>
+                                              {showDescriptions && item.descricao && (
+                                                <div
+                                                  className={cn(
+                                                    "font-light text-slate-500 truncate leading-tight",
+                                                    compactLayout ? "text-[6.8px]" : "text-[7.5px]"
+                                                  )}
+                                                >
+                                                  {item.descricao}
+                                                </div>
                                               )}
                                             </div>
                                           </div>
-                                        )
-                                      })}
-                                    </div>
-                                  )}
-
-                                  {/* Miniatura 3D POR NÍVEL + CÓDIGO (isolando apenas este nível e código; demais quase transparentes + mini setas) */}
-                                  {isPerLevelSkuMode && (
-                                    <div
-                                      className={cn(
-                                        "shrink-0 bg-white flex items-center justify-center p-[2px]",
-                                        compactLayout ? "w-[140px]" : "w-[174px]"
-                                      )}
-                                      title={`Nível ${lvlLabel} · P ${depthText} · Mini setas indicando Produto, Nível e Profundidade`}
-                                    >
-                                      {perGroupSnapUrl ? (
-                                        // eslint-disable-next-line @next/next/no-img-element
-                                        <img
-                                          src={perGroupSnapUrl}
-                                          alt={`3D N${lvlLabel} P${depthText}`}
+                                        </td>
+                                        <td
                                           className={cn(
-                                            "w-full h-auto block object-contain",
-                                            compactLayout ? "max-h-[96px]" : "max-h-[118px]"
+                                            "border border-slate-800 align-middle text-right leading-none",
+                                            compactLayout ? "px-1 py-[2px]" : "px-1.5 py-0.5"
                                           )}
-                                        />
-                                      ) : (
-                                        <DriveInSideSvgFallback
-                                          levels={entry.levels}
-                                          depths={entry.depths}
-                                          items={entry.items}
-                                          highlightLevel={lvl}
-                                          highlightDepths={group.isEmpty || !isMatchedByFilter ? [] : group.depths}
-                                          highlightColor={group.color}
-                                          compact
-                                        />
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              )
-                            })}
+                                        >
+                                          <div className="flex flex-col items-end justify-center">
+                                            <span
+                                              className={cn(
+                                                "font-medium tabular-nums text-slate-900 whitespace-nowrap",
+                                                compactLayout ? "text-[8px]" : "text-[9px]"
+                                              )}
+                                            >
+                                              {fmtNum(item.quantidade)}
+                                            </span>
+                                            {group.depths.length > 1 && (
+                                              <span className="text-[6px] font-light tabular-nums text-slate-500 mt-[1px] whitespace-nowrap">
+                                                {item.slotQtys &&
+                                                item.slotQtys.length > 1 &&
+                                                item.slotQtys.every((q) => q === item.slotQtys![0])
+                                                  ? `${group.depths.length}×${fmtNum(item.slotQtys[0])}`
+                                                  : `${group.depths.length} pal.`}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </td>
+                                        {iIdx === 0 && renderPerGroup3DCell()}
+                                      </tr>
+                                    )
+                                  })
+                                })}
+                              </tbody>
+                            </table>
                           </div>
 
                           {/* Miniatura 3D POR NÍVEL (uma única por nível, mostrando todos os SKUs do nível coloridos + mini setas) */}
@@ -1853,7 +1862,7 @@ function WorkspacePrintModalInner({
                             <div
                               className={cn(
                                 "border border-slate-800 bg-white flex items-center justify-center p-[2px] shrink-0",
-                                compactLayout ? "w-[152px]" : "w-[190px]"
+                                compactLayout ? "w-[164px]" : "w-[204px]"
                               )}
                               title={`Vista 3D isolada do Nível ${lvlLabel} com mini setas de Produto, Nível e Profundidade`}
                             >
@@ -1864,7 +1873,7 @@ function WorkspacePrintModalInner({
                                   alt={`3D Nível ${lvlLabel}`}
                                   className={cn(
                                     "w-full h-auto block object-contain",
-                                    compactLayout ? "max-h-[108px]" : "max-h-[132px]"
+                                    compactLayout ? "max-h-[118px]" : "max-h-[144px]"
                                   )}
                                 />
                               ) : (

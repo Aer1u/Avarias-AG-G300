@@ -849,7 +849,7 @@ export async function renderDriveInSide3DSnapshots(
             m.renderOrder = Number(m.userData.__origRenderOrder) || 0
           })
 
-          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.18)
+          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.14)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
@@ -980,7 +980,7 @@ export async function renderDriveInSide3DSnapshots(
           })
 
           // Enquadramento perspectivo justo mantendo margem exata para mini setas e etiquetas
-          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.24)
+          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.19)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
