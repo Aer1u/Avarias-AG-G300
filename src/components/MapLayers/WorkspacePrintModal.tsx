@@ -237,32 +237,32 @@ function DriveInSideSvgFallback({
         strokeOpacity={hasHighlightFilter ? 0.6 : 1}
         strokeWidth={compact ? "1.3" : "1.6"}
       />
-      {/* Fundo fechado (esquerda = maior profundidade 3/C) */}
+      {/* Faixa de entrada (esquerda = profundidade 1/A) */}
       <line
         x1={padL}
         y1={padT - 1}
         x2={padL}
-        y2={padT + innerH}
-        stroke="#475569"
-        strokeOpacity={hasHighlightFilter ? 0.25 : 1}
-        strokeWidth={compact ? "1" : "1.5"}
-      />
-      {/* Faixa de entrada (direita = profundidade 1/A) */}
-      <line
-        x1={padL + innerW}
-        y1={padT - 1}
-        x2={padL + innerW}
         y2={padT + innerH + 3}
         stroke="#0284c7"
         strokeOpacity={hasHighlightFilter ? 0.85 : 1}
         strokeWidth={compact ? "1.8" : "2.2"}
       />
+      {/* Fundo fechado (direita = maior profundidade 3/C) */}
+      <line
+        x1={padL + innerW}
+        y1={padT - 1}
+        x2={padL + innerW}
+        y2={padT + innerH}
+        stroke="#475569"
+        strokeOpacity={hasHighlightFilter ? 0.25 : 1}
+        strokeWidth={compact ? "1" : "1.5"}
+      />
       {!compact && (
         <>
           <text
-            x={padL + 2}
+            x={padL + innerW - 2}
             y={padT + innerH + 9}
-            textAnchor="start"
+            textAnchor="end"
             fontSize="6.5"
             fontWeight="700"
             fill="#334155"
@@ -271,15 +271,15 @@ function DriveInSideSvgFallback({
             CHÃO
           </text>
           <text
-            x={padL + innerW}
+            x={padL}
             y={padT - 3}
-            textAnchor="end"
+            textAnchor="start"
             fontSize="6.5"
             fontWeight="700"
             fill="#0284c7"
             fontFamily={G300_PRINT_FONT}
           >
-            ← ENTRADA
+            ENTRADA →
           </text>
         </>
       )}
@@ -305,9 +305,9 @@ function DriveInSideSvgFallback({
             />
             {!compact && (
               <text
-                x={padL - 5}
+                x={padL + innerW + 5}
                 y={yTop + cellH / 2 + 3}
-                textAnchor="end"
+                textAnchor="start"
                 fontSize="8"
                 fontWeight="500"
                 fill="#475569"
@@ -317,9 +317,9 @@ function DriveInSideSvgFallback({
               </text>
             )}
 
-            {/* Profundidades da esquerda (P_max) para direita (P1) */}
+            {/* Profundidades da esquerda (P1) para direita (P_max) */}
             {Array.from({ length: depths }, (_, dIdx) => {
-              const dep = depths - dIdx
+              const dep = dIdx + 1
               const x = padL + dIdx * cellW
               const occupied = occupiedMap.has(`${lvl}_${dep}`)
               const depthMatch = !highlightDepths || highlightDepths.includes(dep)
@@ -908,7 +908,7 @@ function WorkspacePrintModalInner({
         }
 
         requests.push({
-          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a8`,
+          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a10`,
           object: entry.object,
           channelId: entry.channel?.id || entry.channel?.code || null,
           levelsCount: entry.levels,
@@ -955,7 +955,7 @@ function WorkspacePrintModalInner({
           })
 
           requests.push({
-            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a8`,
+            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a10`,
             object: entry.object,
             channelId: entry.channel?.id || entry.channel?.code || null,
             levelsCount: entry.levels,
@@ -983,7 +983,7 @@ function WorkspacePrintModalInner({
               : group.primarySku
 
             requests.push({
-              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a8`,
+              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a10`,
               object: entry.object,
               channelId: entry.channel?.id || entry.channel?.code || null,
               levelsCount: entry.levels,
@@ -1287,7 +1287,7 @@ function WorkspacePrintModalInner({
           </p>
           {layoutMode === "manifesto" && (print3DMode === "per_level" || print3DMode === "per_level_sku") && (
             <p className="text-[7px] font-light text-slate-500 mt-0.5">
-              3D: Fundo (Esq.) ← Entrada P1/A (Dir. Azul) · Base = Chão (N1)
+              3D: Entrada P1/A (Esq. Azul) → Fundo (Dir.) · Base = Chão (N1)
             </p>
           )}
         </div>
@@ -1404,7 +1404,7 @@ function WorkspacePrintModalInner({
           )}
         >
           {printableEntries.map((entry) => {
-            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a8`]
+            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a10`]
             const activeSkuFilter = highlightedSku !== "ALL" ? highlightedSku : null
 
             // Compartimento / Espaço Aberto
@@ -1467,7 +1467,7 @@ function WorkspacePrintModalInner({
                           <th className="px-1.5 py-0.5 text-center font-medium text-[7.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-16">
                             Palete
                           </th>
-                          <th className="px-1.5 py-0.5 text-right font-medium text-[7.5px] uppercase tracking-wider text-slate-700 w-18">
+                          <th className="px-1.5 py-0.5 text-center font-medium text-[7.5px] uppercase tracking-wider text-slate-700 w-18">
                             Qtd.
                           </th>
                         </tr>
@@ -1491,7 +1491,7 @@ function WorkspacePrintModalInner({
                               <td className="px-1.5 py-0.5 text-center font-normal text-[8px] text-slate-600 tabular-nums border-r border-slate-800">
                                 {it.idPalete || "-"}
                               </td>
-                              <td className="px-1.5 py-0.5 text-right font-bold text-slate-900 tabular-nums text-[10.5px]">
+                              <td className="px-1.5 py-0.5 text-center font-bold text-slate-900 tabular-nums text-[10.5px]">
                                 {fmtNum(Number(it.quantidade) || 0)} UN
                               </td>
                             </tr>
@@ -1504,8 +1504,8 @@ function WorkspacePrintModalInner({
               )
             }
 
-            // Drive-In / Drive-Through / Porta-Paletes
-            const levelNumbers = Array.from({ length: entry.levels }, (_, i) => i + 1)
+            // Drive-In / Drive-Through / Porta-Paletes (níveis ordenados de cima para baixo: N1/CHÃO embaixo subindo até o topo)
+            const levelNumbers = Array.from({ length: entry.levels }, (_, i) => entry.levels - i)
             const skuColorMap = getEntrySkuColorMap(entry)
             const isPerLevelMode = print3DMode === "per_level"
             const isPerLevelSkuMode = print3DMode === "per_level_sku"
@@ -1571,7 +1571,7 @@ function WorkspacePrintModalInner({
                     <div className="flex flex-col border border-slate-300 bg-slate-50 p-1">
                       <div className="flex items-center justify-between text-[7px] font-medium uppercase tracking-wider text-slate-600 mb-0.5">
                         <span>Vista 3D</span>
-                        <span className="font-normal text-sky-700">Fundo → Entrada</span>
+                        <span className="font-normal text-sky-700">Entrada → Fundo</span>
                       </div>
                       {fullSnapUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -1589,9 +1589,9 @@ function WorkspacePrintModalInner({
                         />
                       )}
                       <div className="mt-0.5 flex items-center justify-between text-[7px] font-light text-slate-500 gap-1">
-                        <span>P{entry.depthLabels[entry.depths - 1] || entry.depths} (Fundo)</span>
+                        <span className="font-medium text-sky-700">ENTRADA P{entry.depthLabels[0] || 1} →</span>
                         <span className="font-medium text-slate-700">CHÃO = N1</span>
-                        <span className="font-medium text-sky-700">← ENTRADA P{entry.depthLabels[0] || 1}</span>
+                        <span>P{entry.depthLabels[entry.depths - 1] || entry.depths} (Fundo)</span>
                       </div>
                     </div>
                   )}
@@ -1626,7 +1626,7 @@ function WorkspacePrintModalInner({
                       })
 
                       const perLevelSnapUrl =
-                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a8`]
+                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a10`]
 
                       return (
                         <div
@@ -1677,7 +1677,7 @@ function WorkspacePrintModalInner({
                                   const depthsKey = group.depths.join(",")
                                   const perGroupSnapUrl =
                                     snapshots[
-                                      `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a8`
+                                      `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a10`
                                     ]
                                   const isMatchedByFilter =
                                     !activeSkuFilter ||
@@ -1824,11 +1824,11 @@ function WorkspacePrintModalInner({
                                         </td>
                                         <td
                                           className={cn(
-                                            "border border-slate-800 align-middle text-right leading-none",
+                                            "border border-slate-800 align-middle text-center leading-none",
                                             compactLayout ? "px-1 py-[2px]" : "px-1.5 py-0.5"
                                           )}
                                         >
-                                          <div className="flex flex-col items-end justify-center">
+                                          <div className="flex flex-col items-center justify-center">
                                             <span
                                               className={cn(
                                                 "font-bold tabular-nums text-slate-950 whitespace-nowrap",

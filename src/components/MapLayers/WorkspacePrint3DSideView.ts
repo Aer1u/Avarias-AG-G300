@@ -278,7 +278,7 @@ function renderAnnotationOverlay(
   const lineW = isMini ? 2.0 : 2.0
   const headL = isMini ? 7.5 : 8.0
 
-  // ── 1. MINI SETAS DE PROFUNDIDADE NA BASE (Esq: Fundo 3/C -> Dir: Entrada 1/A) ─
+  // ── 1. MINI SETAS DE PROFUNDIDADE NA BASE (Esq: Entrada 1/A -> Dir: Fundo 3/C) ─
   const depthPoints: Array<{
     d: number
     label: string
@@ -287,10 +287,10 @@ function renderAnnotationOverlay(
     active: boolean
     color: string
   }> = []
-  for (let d = depths; d >= 1; d--) {
-    // P1/A fica na Entrada (-depthLen/2), maior profundidade fica no Fundo (+depthLen/2)
+  for (let d = 1; d <= depths; d++) {
+    // P1/A fica na Entrada (-depthLen/2 = Esquerda), maior profundidade fica no Fundo (+depthLen/2 = Direita)
     const posY = -depthLen / 2 + (d - 0.5) * slotStepY
-    const pt = projectToCanvas(box.min.x * 0.72, posY, 0.02, camera, width, height)
+    const pt = projectToCanvas(box.max.x * 0.72, posY, 0.02, camera, width, height)
     const label = req.depthLabels?.[d - 1] || String(d)
 
     let active = false
@@ -322,7 +322,7 @@ function renderAnnotationOverlay(
   const labelBaseY = Math.min(height - (isMini ? 16 : 16), maxBaseY + (isMini ? 24 : 25))
 
   depthPoints.forEach((dp) => {
-    const clampedX = Math.max(isMini ? 46 : 42, Math.min(width - 16, dp.px))
+    const clampedX = Math.max(isMini ? 32 : 34, Math.min(width - (isMini ? 42 : 42), dp.px))
     const arrowTipY = Math.min(labelBaseY - (isMini ? 14 : 12), dp.py + 3)
     const arrowStartY = labelBaseY - (isMini ? 12 : 10)
 
@@ -362,9 +362,9 @@ function renderAnnotationOverlay(
     }
   })
 
-  // ── 1B. LINHA DE CHÃO (z=0) + ETIQUETA EXPLÍCITA "CHÃO" ───────────────────
-  const floorLeftPt = projectToCanvas(box.min.x * 0.85, depthLen / 2 + 0.14, 0, camera, width, height)
-  const floorRightPt = projectToCanvas(box.min.x * 0.85, -depthLen / 2 - 0.14, 0, camera, width, height)
+  // ── 1B. LINHA DE CHÃO (z=0) + ETIQUETA EXPLÍCITA "CHÃO" À DIREITA ─────────
+  const floorLeftPt = projectToCanvas(box.max.x * 0.85, -depthLen / 2 - 0.14, 0, camera, width, height)
+  const floorRightPt = projectToCanvas(box.max.x * 0.85, depthLen / 2 + 0.14, 0, camera, width, height)
 
   ctx.save()
   ctx.strokeStyle = "#334155"
@@ -394,8 +394,8 @@ function renderAnnotationOverlay(
   ctx.restore()
 
   const chaoFontSize = isMini ? 14 : 13
-  const chaoTagY = Math.max(24, Math.min(height - 32, floorLeftPt.y))
-  const chaoTagX = Math.max(26, floorLeftPt.x - (isMini ? 32 : 34))
+  const chaoTagY = Math.max(24, Math.min(height - 28, floorRightPt.y + 4))
+  const chaoTagX = Math.min(width - 28, floorRightPt.x + (isMini ? 32 : 34))
   const chaoBox = drawRoundedTag(ctx, chaoTagX, chaoTagY, "CHÃO", {
     fontSize: chaoFontSize,
     fontWeight: "700",
@@ -410,16 +410,16 @@ function renderAnnotationOverlay(
   })
   drawMiniArrow(
     ctx,
-    chaoBox.x + chaoBox.w + 1,
+    chaoBox.x - 1,
     chaoTagY,
-    Math.max(chaoBox.x + chaoBox.w + 6, floorLeftPt.x - 1),
-    floorLeftPt.y,
+    Math.min(chaoBox.x - 6, floorRightPt.x + 1),
+    floorRightPt.y,
     "#334155",
     isMini ? 1.8 : 1.7,
     isMini ? 6.5 : 7.0
   )
 
-  // ── 2. MINI SETA DE NÍVEL NA ESQUERDA (N1..N4) ─────────────────────────────
+  // ── 2. MINI SETA DE NÍVEL NA DIREITA (N1..N4) ──────────────────────────────
   const targetLevels =
     req.highlightLevel != null
       ? [req.highlightLevel]
@@ -430,12 +430,12 @@ function renderAnnotationOverlay(
     const railLz = levelSpacing * (lvl - 1)
     const posZ = lvl === 1 ? 0.02 : railLz + railThick / 2
     const midZ = posZ + loadH * 0.48
-    // Lado esquerdo da câmera (-X) corresponde ao fundo (+depthLen/2)
+    // Lado direito da câmera (+X) corresponde ao fundo (+depthLen/2)
     const pt = projectToCanvas(boxCenter.x, depthLen / 2, midZ, camera, width, height)
     const lbl = `N${req.levelLabels?.[lvl - 1] || lvl}`
     const isHighlighted = req.highlightLevel === lvl
 
-    const tagX = Math.max(isMini ? 26 : 25, pt.x - (isMini ? 34 : 33))
+    const tagX = Math.min(width - (isMini ? 26 : 25), pt.x + (isMini ? 34 : 33))
     const maxTagY = lvl === 1 ? chaoTagY - 26 : height - 30
     const tagY = Math.max(18, Math.min(maxTagY, pt.y))
     const tagBox = drawRoundedTag(ctx, tagX, tagY, lbl, {
@@ -451,10 +451,10 @@ function renderAnnotationOverlay(
       radius: 4,
     })
 
-    const targetArrowX = Math.max(tagBox.x + tagBox.w + 8, pt.x - 4)
+    const targetArrowX = Math.min(tagBox.x - 8, pt.x + 4)
     drawMiniArrow(
       ctx,
-      tagBox.x + tagBox.w + 2,
+      tagBox.x - 2,
       tagY,
       targetArrowX,
       pt.y,
@@ -464,16 +464,27 @@ function renderAnnotationOverlay(
     )
   })
 
-  // ── 2B. ETIQUETA + SETA EXPLÍCITA DA "ENTRADA" À DIREITA (-depthLen/2) ─────
+  // ── 2B. ETIQUETA + SETA EXPLÍCITA DA "ENTRADA" À ESQUERDA APONTANDO PARA A DIREITA ─
   const entryMouthPt = projectToCanvas(boxCenter.x, -depthLen / 2, 0.24, camera, width, height)
+  const entryInsidePt = projectToCanvas(
+    boxCenter.x,
+    -depthLen / 2 + Math.min(0.55, slotStepY * 0.45),
+    0.26,
+    camera,
+    width,
+    height
+  )
   const entryFontSize = isMini ? 15 : 14
   ctx.save()
   ctx.font = `700 ${entryFontSize}px ${fontFamily}`
   const approxEntryW = ctx.measureText("ENTRADA").width + 10
   ctx.restore()
 
-  const entryTagX = Math.min(width - approxEntryW / 2 - 5, Math.max(width * 0.76, entryMouthPt.x + 12))
-  const entryTagY = Math.max(54, Math.min(height - 58, entryMouthPt.y - (isMini ? 42 : 42)))
+  const entryTagX = Math.max(
+    approxEntryW / 2 + 4,
+    Math.min(width * 0.2, entryMouthPt.x - approxEntryW * 0.5 - 14)
+  )
+  const entryTagY = Math.max(54, Math.min(height - 44, entryMouthPt.y - (isMini ? 22 : 24)))
   const entryBox = drawRoundedTag(ctx, entryTagX, entryTagY, "ENTRADA", {
     fontSize: entryFontSize,
     fontWeight: "700",
@@ -488,13 +499,13 @@ function renderAnnotationOverlay(
   })
   drawMiniArrow(
     ctx,
-    entryBox.x + entryBox.w * 0.28,
-    entryBox.y + entryBox.h + 1,
-    Math.min(entryBox.x + entryBox.w * 0.2, entryMouthPt.x - 3),
-    Math.max(entryBox.y + entryBox.h + 8, entryMouthPt.y - 2),
+    entryBox.x + entryBox.w + 2,
+    entryTagY,
+    Math.max(entryBox.x + entryBox.w + 10, entryInsidePt.x),
+    entryInsidePt.y - 2,
     "#0284c7",
-    isMini ? 2.3 : 2.2,
-    isMini ? 8.0 : 8.5
+    isMini ? 2.4 : 2.3,
+    isMini ? 8.5 : 8.5
   )
 
   // ── 3. MINI SETAS DO PRODUTO (SKU) NO TOPO APONTANDO PARA OS PALETES ───────
@@ -572,8 +583,8 @@ function renderAnnotationOverlay(
     const count = skuGroups.length
     const skuFontSize =
       count > 2 ? (isMini ? 17 : 16) : count === 2 ? (isMini ? 18 : 17) : isMini ? 20 : 18
-    const usableLeft = isMini ? 70 : 76
-    const usableRight = width - (isMini ? 22 : 26)
+    const usableLeft = isMini ? 36 : 40
+    const usableRight = width - (isMini ? 58 : 60)
     const span = Math.max(40, usableRight - usableLeft)
 
     skuGroups.forEach((grp, idx) => {
@@ -681,19 +692,19 @@ export async function renderDriveInSide3DSnapshots(
   scene.add(hemi)
 
   const keyLight = new THREE.DirectionalLight("#fffaf0", 1.55)
-  keyLight.position.set(-22, -16, 26)
+  keyLight.position.set(22, -16, 26)
   scene.add(keyLight)
 
   const fillLight = new THREE.DirectionalLight("#e0f2fe", 0.95)
-  fillLight.position.set(14, 18, 18)
+  fillLight.position.set(-14, 18, 18)
   scene.add(fillLight)
 
   const camera = new THREE.PerspectiveCamera(28, aspect, 0.1, 300)
   camera.up.set(0, 0, 1)
 
-  // Câmera pelo lado -X: esquerda = Fundo (+Y, 3/C), direita = Entrada (-Y, 1/A com seta azul)
-  const defaultViewDir = new THREE.Vector3(-1.0, -0.32, 0.22).normalize()
-  const levelViewDir = new THREE.Vector3(-1.0, -0.44, 0.24).normalize()
+  // Câmera lateral-frontal pelo lado +X: entrada nítida da Esquerda (-Y, 1/A) para a Direita (+Y, 3/C)
+  const defaultViewDir = new THREE.Vector3(1.0, -0.26, 0.18).normalize()
+  const levelViewDir = new THREE.Vector3(1.0, -0.28, 0.18).normalize()
   const rootStage = new THREE.Group()
   scene.add(rootStage)
 
@@ -979,8 +990,8 @@ export async function renderDriveInSide3DSnapshots(
             }
           })
 
-          // Enquadramento perspectivo justo mantendo margem exata para mini setas e etiquetas
-          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.19)
+          // Enquadramento perspectivo justo mantendo margem exata para mini setas e etiqueta ENTRADA à direita
+          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.22)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
