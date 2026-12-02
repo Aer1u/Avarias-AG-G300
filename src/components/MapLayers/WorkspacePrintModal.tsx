@@ -440,13 +440,15 @@ function buildChannelLevelGroups(
     }
   })
 
-  // Agrupa todos os paletes do mesmo código (SKU) no mesmo nível para aparecerem juntos em 1 linha e 1 3D
-  const groupedBySkuSig = new Map<string, LevelDepthGroup>()
+  // Segue a lógica de impressão do Mapeamento G300:
+  // ordena profundidades (1, 2, 3...) e só unifica paletes contíguos quando possuem
+  // o mesmo código E a mesma quantidade por palete (completo separado de fracionado).
   const orderedGroups: LevelDepthGroup[] = []
+  let lastSlotSig: string | null = null
 
   const depthsToScan = showEmptyChecklist
-    ? Array.from({ length: entry.depths }, (_, i) => entry.depths - i)
-    : Array.from(palletByDepth.keys()).sort((a, b) => b - a)
+    ? Array.from({ length: entry.depths }, (_, i) => i + 1)
+    : Array.from(palletByDepth.keys()).sort((a, b) => a - b)
 
   depthsToScan.forEach((d) => {
     const rawSlotItems = palletByDepth.get(d) || []
@@ -459,18 +461,21 @@ function buildChannelLevelGroups(
           primarySku: "",
           color: "#0284c7",
         })
+        lastSlotSig = null
       }
       return
     }
 
     const currentItems = [...rawSlotItems].sort((a, b) => a.sku.localeCompare(b.sku))
-    const skuSig = currentItems.map((i) => i.sku).join("|")
-    const existing = groupedBySkuSig.get(skuSig)
+    const slotSig = currentItems
+      .map((i) => `${i.sku}_${i.quantidade}_${i.isAvaria ? 1 : 0}_${i.tipoAvaria || ""}`)
+      .join("|")
+    const lastGroup = orderedGroups[orderedGroups.length - 1]
 
-    if (existing) {
-      existing.depths.push(d)
+    if (lastGroup && !lastGroup.isEmpty && lastSlotSig === slotSig) {
+      lastGroup.depths.push(d)
       currentItems.forEach((cur, idx) => {
-        const target = existing.items[idx]
+        const target = lastGroup.items[idx]
         if (target && target.sku === cur.sku) {
           target.quantidade += cur.quantidade
           target.slotQtys = [...(target.slotQtys || []), cur.quantidade]
@@ -481,7 +486,7 @@ function buildChannelLevelGroups(
       })
     } else {
       const primarySku = currentItems[0]?.sku || ""
-      const grp: LevelDepthGroup = {
+      orderedGroups.push({
         depths: [d],
         items: currentItems.map((ci) => ({
           ...ci,
@@ -490,9 +495,8 @@ function buildChannelLevelGroups(
         isEmpty: false,
         primarySku,
         color: skuColorMap.get(primarySku) || "#f59e0b",
-      }
-      groupedBySkuSig.set(skuSig, grp)
-      orderedGroups.push(grp)
+      })
+      lastSlotSig = slotSig
     }
   })
 
@@ -908,7 +912,7 @@ function WorkspacePrintModalInner({
         }
 
         requests.push({
-          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a10`,
+          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a11`,
           object: entry.object,
           channelId: entry.channel?.id || entry.channel?.code || null,
           levelsCount: entry.levels,
@@ -955,7 +959,7 @@ function WorkspacePrintModalInner({
           })
 
           requests.push({
-            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a10`,
+            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a11`,
             object: entry.object,
             channelId: entry.channel?.id || entry.channel?.code || null,
             levelsCount: entry.levels,
@@ -983,7 +987,7 @@ function WorkspacePrintModalInner({
               : group.primarySku
 
             requests.push({
-              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a10`,
+              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a11`,
               object: entry.object,
               channelId: entry.channel?.id || entry.channel?.code || null,
               levelsCount: entry.levels,
@@ -1404,7 +1408,7 @@ function WorkspacePrintModalInner({
           )}
         >
           {printableEntries.map((entry) => {
-            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a10`]
+            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a11`]
             const activeSkuFilter = highlightedSku !== "ALL" ? highlightedSku : null
 
             // Compartimento / Espaço Aberto
@@ -1626,7 +1630,7 @@ function WorkspacePrintModalInner({
                       })
 
                       const perLevelSnapUrl =
-                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a10`]
+                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a11`]
 
                       return (
                         <div
@@ -1660,9 +1664,9 @@ function WorkspacePrintModalInner({
                           <div className="flex-1 min-w-0 flex flex-col">
                             <table className="w-full grow shrink-0 basis-auto border-collapse table-fixed bg-white">
                               <colgroup>
-                                <col className={compactLayout ? "w-8" : "w-11"} />
+                                <col className={compactLayout ? "w-9" : "w-11"} />
                                 <col />
-                                <col className={compactLayout ? "w-12" : "w-14"} />
+                                <col className={compactLayout ? "w-14" : "w-16"} />
                                 {isPerLevelSkuMode && (
                                   <col className={compactLayout ? "w-[150px]" : "w-[186px]"} />
                                 )}
@@ -1670,14 +1674,14 @@ function WorkspacePrintModalInner({
                               <tbody>
                                 {mergedGroups.map((group, gIdx) => {
                                   const depthText = [...group.depths]
-                                    .sort((a, b) => b - a)
+                                    .sort((a, b) => a - b)
                                     .map((d) => entry.depthLabels[d - 1] || d)
-                                    .join(",")
+                                    .join(", ")
                                   const isMix = group.items.length > 1
                                   const depthsKey = group.depths.join(",")
                                   const perGroupSnapUrl =
                                     snapshots[
-                                      `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a10`
+                                      `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a11`
                                     ]
                                   const isMatchedByFilter =
                                     !activeSkuFilter ||
@@ -1840,8 +1844,8 @@ function WorkspacePrintModalInner({
                                             {group.depths.length > 1 && (
                                               <span
                                                 className={cn(
-                                                  "font-medium tabular-nums text-slate-600 mt-[1px] whitespace-nowrap",
-                                                  compactLayout ? "text-[7.5px]" : "text-[8.5px]"
+                                                  "font-semibold tabular-nums text-slate-700 mt-[2px] whitespace-nowrap",
+                                                  compactLayout ? "text-[8.5px]" : "text-[9.5px]"
                                                 )}
                                               >
                                                 {item.slotQtys &&
