@@ -908,7 +908,7 @@ function WorkspacePrintModalInner({
         }
 
         requests.push({
-          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a7`,
+          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a8`,
           object: entry.object,
           channelId: entry.channel?.id || entry.channel?.code || null,
           levelsCount: entry.levels,
@@ -955,7 +955,7 @@ function WorkspacePrintModalInner({
           })
 
           requests.push({
-            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a7`,
+            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a8`,
             object: entry.object,
             channelId: entry.channel?.id || entry.channel?.code || null,
             levelsCount: entry.levels,
@@ -983,7 +983,7 @@ function WorkspacePrintModalInner({
               : group.primarySku
 
             requests.push({
-              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a7`,
+              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a8`,
               object: entry.object,
               channelId: entry.channel?.id || entry.channel?.code || null,
               levelsCount: entry.levels,
@@ -1301,7 +1301,7 @@ function WorkspacePrintModalInner({
       ) : layoutMode === "produtos" ? (
         /* LAYOUT 2: RELAÇÃO CONSOLIDADA POR SKU (ESTILO G300 FINO) */
         <div>
-          <table className="w-full border-collapse border border-slate-800 text-[9.5px]">
+          <table className="w-full border-collapse border border-slate-800 text-[10.5px]">
             <thead>
               <tr className="bg-slate-100/80">
                 <th className="border border-slate-800 px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-24">
@@ -1310,17 +1310,17 @@ function WorkspacePrintModalInner({
                 <th className="border border-slate-800 px-2 py-1 text-left font-medium text-[8.5px] uppercase tracking-wider text-slate-700">
                   Descrição
                 </th>
-                <th className="border border-slate-800 px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-20">
+                <th className="border border-slate-800 px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-22">
                   Peças (UN)
                 </th>
-                <th className="border border-slate-800 px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-14">
+                <th className="border border-slate-800 px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-16">
                   Paletes
                 </th>
-                <th className="border border-slate-800 px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-14">
+                <th className="border border-slate-800 px-2 py-1 text-center font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-16">
                   Posições
                 </th>
                 {summaryStats.hasControlledOrigin && (
-                  <th className="border border-slate-800 px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-20">
+                  <th className="border border-slate-800 px-2 py-1 text-right font-medium text-[8.5px] uppercase tracking-wider text-slate-700 w-22">
                     Saldo Chão
                   </th>
                 )}
@@ -1332,35 +1332,35 @@ function WorkspacePrintModalInner({
             <tbody>
               {skuSummaryRows.map((row) => (
                 <tr key={row.sku} className="border border-slate-300">
-                  <td className="border border-slate-800 px-2 py-1 font-medium text-slate-900 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 font-semibold text-slate-900 tabular-nums">
                     {row.sku}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1 text-[8.5px] font-light text-slate-700">
+                  <td className="border border-slate-800 px-2 py-1 text-[9px] font-light text-slate-700">
                     {row.descricao}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1 text-right font-medium text-slate-900 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-right font-bold text-slate-900 tabular-nums text-[11px]">
                     {fmtNum(row.totalUnits)}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1 text-center font-normal text-slate-800 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-center font-semibold text-slate-800 tabular-nums">
                     {row.palletCount}
                   </td>
-                  <td className="border border-slate-800 px-2 py-1 text-center font-normal text-slate-800 tabular-nums">
+                  <td className="border border-slate-800 px-2 py-1 text-center font-semibold text-slate-800 tabular-nums">
                     {row.positionsCount}
                   </td>
                   {summaryStats.hasControlledOrigin && (
-                    <td className="border border-slate-800 px-2 py-1 text-right font-normal text-slate-800 tabular-nums">
+                    <td className="border border-slate-800 px-2 py-1 text-right font-semibold text-slate-800 tabular-nums">
                       {row.originBalance !== null ? fmtNum(row.originBalance) : "-"}
                     </td>
                   )}
-                  <td className="border border-slate-800 px-2 py-1 text-[8px] font-light text-slate-600">
+                  <td className="border border-slate-800 px-2 py-1 text-[8.5px] font-light text-slate-600">
                     {row.locations.slice(0, 6).join(", ")}
                     {row.locations.length > 6 ? ` (+${row.locations.length - 6})` : ""}
                   </td>
                 </tr>
               ))}
               {skuSummaryRows.length > 0 && (
-                <tr className="bg-slate-50 font-medium text-slate-900">
-                  <td colSpan={2} className="border border-slate-800 px-2 py-1 uppercase text-right text-[8.5px] tracking-wider">
+                <tr className="bg-slate-50 font-bold text-slate-900 text-[11px]">
+                  <td colSpan={2} className="border border-slate-800 px-2 py-1 uppercase text-right text-[9px] tracking-wider">
                     Total Geral
                   </td>
                   <td className="border border-slate-800 px-2 py-1 text-right tabular-nums">
@@ -1404,7 +1404,7 @@ function WorkspacePrintModalInner({
           )}
         >
           {printableEntries.map((entry) => {
-            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a7`]
+            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a8`]
             const activeSkuFilter = highlightedSku !== "ALL" ? highlightedSku : null
 
             // Compartimento / Espaço Aberto
@@ -1423,8 +1423,8 @@ function WorkspacePrintModalInner({
                     <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
                       <span
                         className={cn(
-                          "font-medium tracking-tight text-slate-950 truncate",
-                          compactLayout ? "text-[10.5px]" : "text-[12px]"
+                          "font-semibold tracking-tight text-slate-950 truncate",
+                          compactLayout ? "text-[11px]" : "text-[12.5px]"
                         )}
                       >
                         {entry.channelTitle}
@@ -1440,8 +1440,8 @@ function WorkspacePrintModalInner({
                     </div>
                     <span
                       className={cn(
-                        "font-medium tabular-nums shrink-0 text-slate-900",
-                        compactLayout ? "text-[9px]" : "text-[10px]"
+                        "font-bold tabular-nums shrink-0 text-slate-900",
+                        compactLayout ? "text-[10.5px]" : "text-[11.5px]"
                       )}
                     >
                       {fmtNum(entry.totalUnits)} UN
@@ -1453,10 +1453,10 @@ function WorkspacePrintModalInner({
                       Espaço aberto sem saldo mapeado.
                     </div>
                   ) : (
-                    <table className="w-full border-collapse text-[8.5px]">
+                    <table className="w-full border-collapse text-[9.5px]">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-800">
-                          <th className="px-1.5 py-0.5 text-left font-medium text-[7.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-20">
+                          <th className="px-1.5 py-0.5 text-left font-medium text-[7.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-22">
                             SKU
                           </th>
                           {showDescriptions && (
@@ -1467,7 +1467,7 @@ function WorkspacePrintModalInner({
                           <th className="px-1.5 py-0.5 text-center font-medium text-[7.5px] uppercase tracking-wider text-slate-700 border-r border-slate-800 w-16">
                             Palete
                           </th>
-                          <th className="px-1.5 py-0.5 text-right font-medium text-[7.5px] uppercase tracking-wider text-slate-700 w-16">
+                          <th className="px-1.5 py-0.5 text-right font-medium text-[7.5px] uppercase tracking-wider text-slate-700 w-18">
                             Qtd.
                           </th>
                         </tr>
@@ -1480,7 +1480,7 @@ function WorkspacePrintModalInner({
                               key={it.id || iIdx}
                               className={iIdx > 0 ? "border-t border-slate-200" : ""}
                             >
-                              <td className="px-1.5 py-0.5 font-medium text-slate-900 tabular-nums border-r border-slate-800">
+                              <td className="px-1.5 py-0.5 font-semibold text-slate-900 tabular-nums border-r border-slate-800">
                                 {normalizeSku(it.sku)}
                               </td>
                               {showDescriptions && (
@@ -1488,10 +1488,10 @@ function WorkspacePrintModalInner({
                                   {desc || "-"}
                                 </td>
                               )}
-                              <td className="px-1.5 py-0.5 text-center font-light text-[7.5px] text-slate-600 tabular-nums border-r border-slate-800">
+                              <td className="px-1.5 py-0.5 text-center font-normal text-[8px] text-slate-600 tabular-nums border-r border-slate-800">
                                 {it.idPalete || "-"}
                               </td>
-                              <td className="px-1.5 py-0.5 text-right font-medium text-slate-900 tabular-nums">
+                              <td className="px-1.5 py-0.5 text-right font-bold text-slate-900 tabular-nums text-[10.5px]">
                                 {fmtNum(Number(it.quantidade) || 0)} UN
                               </td>
                             </tr>
@@ -1526,17 +1526,17 @@ function WorkspacePrintModalInner({
                   <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                     <span
                       className={cn(
-                        "font-medium tracking-tight text-slate-950 truncate",
-                        compactLayout ? "text-[10.5px]" : "text-[12px]"
+                        "font-semibold tracking-tight text-slate-950 truncate",
+                        compactLayout ? "text-[11px]" : "text-[12.5px]"
                       )}
                     >
                       {entry.channelTitle}
                     </span>
-                    <span className="text-[7.5px] font-light uppercase text-slate-600 shrink-0">
+                    <span className="text-[8.5px] font-medium uppercase text-slate-600 shrink-0 tabular-nums">
                       {entry.occupiedSlotsCount}/{entry.capacity} ({entry.levels}N×{entry.depths}P)
                     </span>
                     {entry.system && (
-                      <span className="inline-flex items-center gap-0.5 text-[7px] font-normal uppercase px-1 bg-white border border-slate-300 text-slate-700 shrink-0">
+                      <span className="inline-flex items-center gap-0.5 text-[7.5px] font-normal uppercase px-1 bg-white border border-slate-300 text-slate-700 shrink-0">
                         <span
                           className="w-1.5 h-1.5 inline-block border border-black/20"
                           style={{ backgroundColor: entry.system.color }}
@@ -1552,8 +1552,8 @@ function WorkspacePrintModalInner({
                   </div>
                   <span
                     className={cn(
-                      "font-medium tabular-nums shrink-0 text-slate-900",
-                      compactLayout ? "text-[9px]" : "text-[10px]"
+                      "font-bold tabular-nums shrink-0 text-slate-900",
+                      compactLayout ? "text-[10.5px]" : "text-[11.5px]"
                     )}
                   >
                     {fmtNum(entry.totalUnits)} UN
@@ -1626,7 +1626,7 @@ function WorkspacePrintModalInner({
                       })
 
                       const perLevelSnapUrl =
-                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a7`]
+                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a8`]
 
                       return (
                         <div
@@ -1639,19 +1639,19 @@ function WorkspacePrintModalInner({
                           <div
                             className={cn(
                               "border border-slate-800 flex flex-col items-center justify-center shrink-0 bg-slate-50 leading-none",
-                              compactLayout ? "w-5" : "w-7"
+                              compactLayout ? "w-6" : "w-8"
                             )}
                           >
                             <span
                               className={cn(
-                                "font-medium text-slate-800 tabular-nums",
-                                compactLayout ? "text-[7.5px]" : "text-[8.5px]"
+                                "font-bold text-slate-900 tabular-nums",
+                                compactLayout ? "text-[10.5px]" : "text-[12px]"
                               )}
                             >
                               N{lvlLabel}
                             </span>
                             {lvl === 1 && (
-                              <span className="text-[5px] font-medium uppercase text-slate-500 mt-[1px] tracking-tighter">
+                              <span className="text-[5.5px] font-semibold uppercase text-slate-600 mt-[2px] tracking-tighter">
                                 CHÃO
                               </span>
                             )}
@@ -1660,9 +1660,9 @@ function WorkspacePrintModalInner({
                           <div className="flex-1 min-w-0 flex flex-col">
                             <table className="w-full grow shrink-0 basis-auto border-collapse table-fixed bg-white">
                               <colgroup>
-                                <col className={compactLayout ? "w-7" : "w-10"} />
+                                <col className={compactLayout ? "w-8" : "w-11"} />
                                 <col />
-                                <col className={compactLayout ? "w-10" : "w-13"} />
+                                <col className={compactLayout ? "w-12" : "w-14"} />
                                 {isPerLevelSkuMode && (
                                   <col className={compactLayout ? "w-[150px]" : "w-[186px]"} />
                                 )}
@@ -1677,7 +1677,7 @@ function WorkspacePrintModalInner({
                                   const depthsKey = group.depths.join(",")
                                   const perGroupSnapUrl =
                                     snapshots[
-                                      `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a7`
+                                      `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a8`
                                     ]
                                   const isMatchedByFilter =
                                     !activeSkuFilter ||
@@ -1731,8 +1731,8 @@ function WorkspacePrintModalInner({
                                       >
                                         <td
                                           className={cn(
-                                            "border border-slate-800 px-0.5 py-0.5 text-center align-middle bg-white font-normal uppercase text-slate-700 tabular-nums leading-none",
-                                            compactLayout ? "text-[7px]" : "text-[8px]"
+                                            "border border-slate-800 px-0.5 py-0.5 text-center align-middle bg-white font-semibold uppercase text-slate-800 tabular-nums leading-none",
+                                            compactLayout ? "text-[9.5px]" : "text-[11px]"
                                           )}
                                         >
                                           P {depthText}
@@ -1741,7 +1741,7 @@ function WorkspacePrintModalInner({
                                           colSpan={2}
                                           className={cn(
                                             "border border-slate-800 px-1.5 py-1 align-middle font-light text-slate-500",
-                                            compactLayout ? "text-[7.5px]" : "text-[8.5px]"
+                                            compactLayout ? "text-[8px]" : "text-[9px]"
                                           )}
                                         >
                                           <div className="flex items-center justify-between gap-1 min-w-0">
@@ -1768,8 +1768,8 @@ function WorkspacePrintModalInner({
                                           <td
                                             rowSpan={group.items.length}
                                             className={cn(
-                                              "border border-slate-800 px-0.5 py-0.5 text-center align-middle bg-white font-normal uppercase text-slate-700 tabular-nums leading-tight break-words",
-                                              compactLayout ? "text-[7px]" : "text-[8px]"
+                                              "border border-slate-800 px-0.5 py-0.5 text-center align-middle bg-white font-semibold uppercase text-slate-800 tabular-nums leading-tight break-words",
+                                              compactLayout ? "text-[9.5px]" : "text-[11px]"
                                             )}
                                           >
                                             P {depthText}
@@ -1784,7 +1784,7 @@ function WorkspacePrintModalInner({
                                           <div className="flex items-center gap-1 min-w-0 w-full">
                                             {(isPerLevelMode || isPerLevelSkuMode) && (
                                               <span
-                                                className="w-1.5 h-3 rounded-[1px] shrink-0"
+                                                className="w-1.5 h-3.5 rounded-[1px] shrink-0"
                                                 style={{ backgroundColor: itemColor }}
                                               />
                                             )}
@@ -1792,19 +1792,19 @@ function WorkspacePrintModalInner({
                                               <div className="flex items-center gap-1 flex-wrap">
                                                 <span
                                                   className={cn(
-                                                    "font-medium uppercase tracking-tight text-slate-900 truncate max-w-full",
-                                                    compactLayout ? "text-[8px]" : "text-[9px]"
+                                                    "font-semibold uppercase tracking-tight text-slate-950 truncate max-w-full",
+                                                    compactLayout ? "text-[9.5px]" : "text-[11px]"
                                                   )}
                                                 >
                                                   {item.sku}
                                                 </span>
                                                 {isMix && iIdx === 0 && (
-                                                  <span className="text-[6.5px] font-medium uppercase px-0.5 border border-amber-400 bg-amber-50 text-amber-900 leading-none shrink-0">
+                                                  <span className="text-[6.5px] font-semibold uppercase px-0.5 border border-amber-400 bg-amber-50 text-amber-900 leading-none shrink-0">
                                                     MIX
                                                   </span>
                                                 )}
                                                 {item.isAvaria && (
-                                                  <span className="text-[6.5px] font-medium uppercase px-0.5 border border-red-400 text-red-700 bg-red-50 leading-none shrink-0">
+                                                  <span className="text-[6.5px] font-semibold uppercase px-0.5 border border-red-400 text-red-700 bg-red-50 leading-none shrink-0">
                                                     {item.tipoAvaria || "AV"}
                                                   </span>
                                                 )}
@@ -1813,7 +1813,7 @@ function WorkspacePrintModalInner({
                                                 <div
                                                   className={cn(
                                                     "font-light text-slate-500 truncate leading-tight",
-                                                    compactLayout ? "text-[6.8px]" : "text-[7.5px]"
+                                                    compactLayout ? "text-[7px]" : "text-[8px]"
                                                   )}
                                                 >
                                                   {item.descricao}
@@ -1831,14 +1831,19 @@ function WorkspacePrintModalInner({
                                           <div className="flex flex-col items-end justify-center">
                                             <span
                                               className={cn(
-                                                "font-medium tabular-nums text-slate-900 whitespace-nowrap",
-                                                compactLayout ? "text-[8px]" : "text-[9px]"
+                                                "font-bold tabular-nums text-slate-950 whitespace-nowrap",
+                                                compactLayout ? "text-[11px]" : "text-[12.5px]"
                                               )}
                                             >
                                               {fmtNum(item.quantidade)}
                                             </span>
                                             {group.depths.length > 1 && (
-                                              <span className="text-[6px] font-light tabular-nums text-slate-500 mt-[1px] whitespace-nowrap">
+                                              <span
+                                                className={cn(
+                                                  "font-medium tabular-nums text-slate-600 mt-[1px] whitespace-nowrap",
+                                                  compactLayout ? "text-[7.5px]" : "text-[8.5px]"
+                                                )}
+                                              >
                                                 {item.slotQtys &&
                                                 item.slotQtys.length > 1 &&
                                                 item.slotQtys.every((q) => q === item.slotQtys![0])

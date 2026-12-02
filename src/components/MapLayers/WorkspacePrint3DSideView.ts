@@ -318,8 +318,8 @@ function renderAnnotationOverlay(
   }
 
   const maxBaseY = Math.max(...depthPoints.map((p) => p.py))
-  const depthFontSize = isMini ? 20 : 18
-  const labelBaseY = Math.min(height - (isMini ? 14 : 15), maxBaseY + (isMini ? 22 : 24))
+  const depthFontSize = isMini ? 23 : 19
+  const labelBaseY = Math.min(height - (isMini ? 16 : 16), maxBaseY + (isMini ? 24 : 25))
 
   depthPoints.forEach((dp) => {
     const clampedX = Math.max(isMini ? 46 : 42, Math.min(width - 16, dp.px))
@@ -425,7 +425,7 @@ function renderAnnotationOverlay(
       ? [req.highlightLevel]
       : Array.from({ length: levels }, (_, i) => i + 1)
 
-  const levelFontSize = isMini ? 19 : 16
+  const levelFontSize = isMini ? 22 : 17
   targetLevels.forEach((lvl) => {
     const railLz = levelSpacing * (lvl - 1)
     const posZ = lvl === 1 ? 0.02 : railLz + railThick / 2
@@ -435,8 +435,8 @@ function renderAnnotationOverlay(
     const lbl = `N${req.levelLabels?.[lvl - 1] || lvl}`
     const isHighlighted = req.highlightLevel === lvl
 
-    const tagX = Math.max(isMini ? 24 : 24, pt.x - (isMini ? 32 : 32))
-    const maxTagY = lvl === 1 ? chaoTagY - 24 : height - 30
+    const tagX = Math.max(isMini ? 26 : 25, pt.x - (isMini ? 34 : 33))
+    const maxTagY = lvl === 1 ? chaoTagY - 26 : height - 30
     const tagY = Math.max(18, Math.min(maxTagY, pt.y))
     const tagBox = drawRoundedTag(ctx, tagX, tagY, lbl, {
       fontSize: levelFontSize,
@@ -571,7 +571,7 @@ function renderAnnotationOverlay(
 
     const count = skuGroups.length
     const skuFontSize =
-      count > 2 ? (isMini ? 15 : 15) : count === 2 ? (isMini ? 16 : 16) : isMini ? 18 : 17
+      count > 2 ? (isMini ? 17 : 16) : count === 2 ? (isMini ? 18 : 17) : isMini ? 20 : 18
     const usableLeft = isMini ? 70 : 76
     const usableRight = width - (isMini ? 22 : 26)
     const span = Math.max(40, usableRight - usableLeft)
