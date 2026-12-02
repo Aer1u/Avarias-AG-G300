@@ -368,6 +368,63 @@ function renderAnnotationOverlay(
     }
   })
 
+  // ── 1B. LINHA DE CHÃO (z=0) + ETIQUETA EXPLÍCITA "CHÃO" ───────────────────
+  const floorLeftPt = projectToCanvas(box.min.x * 0.85, depthLen / 2 + 0.14, 0, camera, width, height)
+  const floorRightPt = projectToCanvas(box.min.x * 0.85, -depthLen / 2 - 0.14, 0, camera, width, height)
+
+  ctx.save()
+  ctx.strokeStyle = "#334155"
+  ctx.lineWidth = isMini ? 1.8 : 1.6
+  ctx.beginPath()
+  ctx.moveTo(floorLeftPt.x, floorLeftPt.y)
+  ctx.lineTo(floorRightPt.x, floorRightPt.y)
+  ctx.stroke()
+
+  // Pequenos traços diagonais arquitetônicos indicando o solo/chão
+  const floorDx = floorRightPt.x - floorLeftPt.x
+  const floorDy = floorRightPt.y - floorLeftPt.y
+  const floorLenPx = Math.hypot(floorDx, floorDy)
+  const hatchStep = isMini ? 16 : 20
+  const hatchCount = Math.max(4, Math.floor(floorLenPx / hatchStep))
+  ctx.strokeStyle = "#64748b"
+  ctx.lineWidth = 1.1
+  for (let i = 0; i <= hatchCount; i++) {
+    const t = i / hatchCount
+    const hx = floorLeftPt.x + floorDx * t
+    const hy = floorLeftPt.y + floorDy * t
+    ctx.beginPath()
+    ctx.moveTo(hx, hy)
+    ctx.lineTo(hx - 4, hy + 5)
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  const chaoFontSize = isMini ? 13 : 13
+  const chaoTagY = Math.max(24, Math.min(height - 30, floorLeftPt.y))
+  const chaoTagX = Math.max(25, floorLeftPt.x - (isMini ? 32 : 34))
+  const chaoBox = drawRoundedTag(ctx, chaoTagX, chaoTagY, "CHÃO", {
+    fontSize: chaoFontSize,
+    fontWeight: "700",
+    fontFamily,
+    textColor: "#0f172a",
+    bgColor: "#e2e8f0",
+    borderColor: "#475569",
+    borderWidth: 1.5,
+    padX: 4,
+    padY: 1.5,
+    radius: 3,
+  })
+  drawMiniArrow(
+    ctx,
+    chaoBox.x + chaoBox.w + 1,
+    chaoTagY,
+    Math.max(chaoBox.x + chaoBox.w + 6, floorLeftPt.x - 1),
+    floorLeftPt.y,
+    "#334155",
+    isMini ? 1.8 : 1.7,
+    isMini ? 6.5 : 7.0
+  )
+
   // ── 2. MINI SETA DE NÍVEL NA ESQUERDA (N1..N4) ─────────────────────────────
   const targetLevels =
     req.highlightLevel != null
@@ -385,7 +442,8 @@ function renderAnnotationOverlay(
     const isHighlighted = req.highlightLevel === lvl
 
     const tagX = Math.max(isMini ? 24 : 24, pt.x - (isMini ? 32 : 32))
-    const tagY = Math.max(18, Math.min(height - 28, pt.y))
+    const maxTagY = lvl === 1 ? chaoTagY - 22 : height - 30
+    const tagY = Math.max(18, Math.min(maxTagY, pt.y))
     const tagBox = drawRoundedTag(ctx, tagX, tagY, lbl, {
       fontSize: levelFontSize,
       fontWeight: isHighlighted ? "700" : "600",
@@ -411,6 +469,39 @@ function renderAnnotationOverlay(
       isHighlighted ? headL : headL * 0.78
     )
   })
+
+  // ── 2B. ETIQUETA + SETA EXPLÍCITA DA "ENTRADA" À DIREITA (-depthLen/2) ─────
+  const entryMouthPt = projectToCanvas(boxCenter.x, -depthLen / 2, 0.24, camera, width, height)
+  const entryFontSize = isMini ? 14 : 14
+  ctx.save()
+  ctx.font = `700 ${entryFontSize}px ${fontFamily}`
+  const approxEntryW = ctx.measureText("ENTRADA").width + 10
+  ctx.restore()
+
+  const entryTagX = Math.min(width - approxEntryW / 2 - 5, Math.max(width * 0.76, entryMouthPt.x + 12))
+  const entryTagY = Math.max(54, Math.min(height - 56, entryMouthPt.y - (isMini ? 38 : 42)))
+  const entryBox = drawRoundedTag(ctx, entryTagX, entryTagY, "ENTRADA", {
+    fontSize: entryFontSize,
+    fontWeight: "700",
+    fontFamily,
+    textColor: "#ffffff",
+    bgColor: "#0284c7",
+    borderColor: "#0369a1",
+    borderWidth: 1.6,
+    padX: 5,
+    padY: 2,
+    radius: 4,
+  })
+  drawMiniArrow(
+    ctx,
+    entryBox.x + entryBox.w * 0.28,
+    entryBox.y + entryBox.h + 1,
+    Math.min(entryBox.x + entryBox.w * 0.2, entryMouthPt.x - 3),
+    Math.max(entryBox.y + entryBox.h + 8, entryMouthPt.y - 2),
+    "#0284c7",
+    isMini ? 2.3 : 2.2,
+    isMini ? 8.0 : 8.5
+  )
 
   // ── 3. MINI SETAS DO PRODUTO (SKU) NO TOPO APONTANDO PARA OS PALETES ───────
   type SkuGroup = {
@@ -764,18 +855,18 @@ export async function renderDriveInSide3DSnapshots(
             m.renderOrder = Number(m.userData.__origRenderOrder) || 0
           })
 
-          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.28)
+          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.22)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
         } else {
-          // Modo Por Nível / Código: estrutura, outros níveis e outros códigos quase transparentes
+          // Modo Por Nível / Código: estrutura, outros níveis e outros códigos quase transparentes, mas Chão e Entrada sempre explícitos
           scene.background = new THREE.Color("#ffffff")
-          floorMat.color.set("#f1f5f9")
+          floorMat.color.set("#cbd5e1")
           floorMat.transparent = true
-          floorMat.opacity = req.highlightLevel === 1 ? 0.82 : 0.42
+          floorMat.opacity = req.highlightLevel === 1 ? 0.92 : 0.78
           entryStripeMat.transparent = true
-          entryStripeMat.opacity = 0.72
+          entryStripeMat.opacity = 0.95
 
           const ghostStructMat = new THREE.MeshBasicMaterial({
             color: new THREE.Color("#94a3b8"),
@@ -803,7 +894,7 @@ export async function renderDriveInSide3DSnapshots(
           const activeArrowMat = new THREE.MeshBasicMaterial({
             color: new THREE.Color("#0284c7"),
             transparent: true,
-            opacity: 0.55,
+            opacity: 0.9,
             depthWrite: false,
           })
           const activeDeckMat = new THREE.MeshStandardMaterial({
@@ -894,8 +985,8 @@ export async function renderDriveInSide3DSnapshots(
             }
           })
 
-          // Espaço compacto suficiente para acomodar mini setas de Nível (esq), Profundidade (base) e Produto (topo)
-          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.36)
+          // Enquadramento ampliado mantendo folga exata para mini setas de Nível, Profundidade e Produto
+          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.28)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
@@ -915,7 +1006,7 @@ export async function renderDriveInSide3DSnapshots(
             box,
             spatial.dimensions.depth,
             spatial.dimensions.height,
-            width <= 460
+            width <= 520
           )
           results[req.key] = compositeCanvas.toDataURL("image/png")
         } else {
