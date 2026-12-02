@@ -108,24 +108,18 @@ function computeTightCameraFit(
     new THREE.Vector3(box.max.x, box.max.y, box.max.z),
   ]
 
-  let maxHalfW = 0.5
-  let maxHalfH = 0.5
-  let maxHalfDepth = 0.5
-
-  corners.forEach((corner) => {
-    const rel = corner.sub(center)
-    maxHalfW = Math.max(maxHalfW, Math.abs(rel.dot(right)))
-    maxHalfH = Math.max(maxHalfH, Math.abs(rel.dot(camUp)))
-    maxHalfDepth = Math.max(maxHalfDepth, Math.abs(rel.dot(dir)))
-  })
-
   const vFovRad = THREE.MathUtils.degToRad(camera.fov)
   const tanHalfV = Math.tan(vFovRad / 2)
   const tanHalfH = tanHalfV * Math.max(0.45, aspect)
 
-  const distV = maxHalfH / tanHalfV
-  const distH = maxHalfW / tanHalfH
-  const distance = Math.max(distV, distH) * paddingFactor + maxHalfDepth
+  let distance = 1.0
+  corners.forEach((corner) => {
+    const rel = corner.sub(center)
+    const projZ = rel.dot(dir)
+    const dV = (Math.abs(rel.dot(camUp)) * paddingFactor) / tanHalfV + projZ
+    const dH = (Math.abs(rel.dot(right)) * paddingFactor) / tanHalfH + projZ
+    distance = Math.max(distance, dV, dH)
+  })
 
   const target = center.clone()
   const position = target.clone().addScaledVector(dir, distance)
@@ -324,13 +318,13 @@ function renderAnnotationOverlay(
   }
 
   const maxBaseY = Math.max(...depthPoints.map((p) => p.py))
-  const depthFontSize = isMini ? 18 : 17
-  const labelBaseY = Math.min(height - (isMini ? 13 : 14), maxBaseY + (isMini ? 20 : 24))
+  const depthFontSize = isMini ? 20 : 18
+  const labelBaseY = Math.min(height - (isMini ? 14 : 15), maxBaseY + (isMini ? 22 : 24))
 
   depthPoints.forEach((dp) => {
-    const clampedX = Math.max(isMini ? 44 : 40, Math.min(width - 16, dp.px))
-    const arrowTipY = Math.min(labelBaseY - (isMini ? 13 : 12), dp.py + 3)
-    const arrowStartY = labelBaseY - (isMini ? 11 : 10)
+    const clampedX = Math.max(isMini ? 46 : 42, Math.min(width - 16, dp.px))
+    const arrowTipY = Math.min(labelBaseY - (isMini ? 14 : 12), dp.py + 3)
+    const arrowStartY = labelBaseY - (isMini ? 12 : 10)
 
     drawMiniArrow(
       ctx,
@@ -399,9 +393,9 @@ function renderAnnotationOverlay(
   }
   ctx.restore()
 
-  const chaoFontSize = isMini ? 13 : 13
-  const chaoTagY = Math.max(24, Math.min(height - 30, floorLeftPt.y))
-  const chaoTagX = Math.max(25, floorLeftPt.x - (isMini ? 32 : 34))
+  const chaoFontSize = isMini ? 14 : 13
+  const chaoTagY = Math.max(24, Math.min(height - 32, floorLeftPt.y))
+  const chaoTagX = Math.max(26, floorLeftPt.x - (isMini ? 32 : 34))
   const chaoBox = drawRoundedTag(ctx, chaoTagX, chaoTagY, "CHÃO", {
     fontSize: chaoFontSize,
     fontWeight: "700",
@@ -431,7 +425,7 @@ function renderAnnotationOverlay(
       ? [req.highlightLevel]
       : Array.from({ length: levels }, (_, i) => i + 1)
 
-  const levelFontSize = isMini ? 18 : 16
+  const levelFontSize = isMini ? 19 : 16
   targetLevels.forEach((lvl) => {
     const railLz = levelSpacing * (lvl - 1)
     const posZ = lvl === 1 ? 0.02 : railLz + railThick / 2
@@ -442,7 +436,7 @@ function renderAnnotationOverlay(
     const isHighlighted = req.highlightLevel === lvl
 
     const tagX = Math.max(isMini ? 24 : 24, pt.x - (isMini ? 32 : 32))
-    const maxTagY = lvl === 1 ? chaoTagY - 22 : height - 30
+    const maxTagY = lvl === 1 ? chaoTagY - 24 : height - 30
     const tagY = Math.max(18, Math.min(maxTagY, pt.y))
     const tagBox = drawRoundedTag(ctx, tagX, tagY, lbl, {
       fontSize: levelFontSize,
@@ -472,14 +466,14 @@ function renderAnnotationOverlay(
 
   // ── 2B. ETIQUETA + SETA EXPLÍCITA DA "ENTRADA" À DIREITA (-depthLen/2) ─────
   const entryMouthPt = projectToCanvas(boxCenter.x, -depthLen / 2, 0.24, camera, width, height)
-  const entryFontSize = isMini ? 14 : 14
+  const entryFontSize = isMini ? 15 : 14
   ctx.save()
   ctx.font = `700 ${entryFontSize}px ${fontFamily}`
   const approxEntryW = ctx.measureText("ENTRADA").width + 10
   ctx.restore()
 
   const entryTagX = Math.min(width - approxEntryW / 2 - 5, Math.max(width * 0.76, entryMouthPt.x + 12))
-  const entryTagY = Math.max(54, Math.min(height - 56, entryMouthPt.y - (isMini ? 38 : 42)))
+  const entryTagY = Math.max(54, Math.min(height - 58, entryMouthPt.y - (isMini ? 42 : 42)))
   const entryBox = drawRoundedTag(ctx, entryTagX, entryTagY, "ENTRADA", {
     fontSize: entryFontSize,
     fontWeight: "700",
@@ -855,7 +849,7 @@ export async function renderDriveInSide3DSnapshots(
             m.renderOrder = Number(m.userData.__origRenderOrder) || 0
           })
 
-          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.22)
+          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.18)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
@@ -985,8 +979,8 @@ export async function renderDriveInSide3DSnapshots(
             }
           })
 
-          // Enquadramento ampliado mantendo folga exata para mini setas de Nível, Profundidade e Produto
-          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.28)
+          // Enquadramento perspectivo justo mantendo margem exata para mini setas e etiquetas
+          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.24)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
@@ -1006,7 +1000,7 @@ export async function renderDriveInSide3DSnapshots(
             box,
             spatial.dimensions.depth,
             spatial.dimensions.height,
-            width <= 520
+            width <= 540
           )
           results[req.key] = compositeCanvas.toDataURL("image/png")
         } else {

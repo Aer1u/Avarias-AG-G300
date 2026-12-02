@@ -908,7 +908,7 @@ function WorkspacePrintModalInner({
         }
 
         requests.push({
-          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a5`,
+          key: `${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a6`,
           object: entry.object,
           channelId: entry.channel?.id || entry.channel?.code || null,
           levelsCount: entry.levels,
@@ -955,7 +955,7 @@ function WorkspacePrintModalInner({
           })
 
           requests.push({
-            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a5`,
+            key: `${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a6`,
             object: entry.object,
             channelId: entry.channel?.id || entry.channel?.code || null,
             levelsCount: entry.levels,
@@ -983,7 +983,7 @@ function WorkspacePrintModalInner({
               : group.primarySku
 
             requests.push({
-              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a5`,
+              key: `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a6`,
               object: entry.object,
               channelId: entry.channel?.id || entry.channel?.code || null,
               levelsCount: entry.levels,
@@ -1015,8 +1015,8 @@ function WorkspacePrintModalInner({
 
     const isMini = print3DMode !== "full_drive"
     renderDriveInSide3DSnapshots(missing, systems, {
-      width: isMini ? 460 : 820,
-      height: isMini ? 270 : 460,
+      width: isMini ? 480 : 860,
+      height: isMini ? 340 : 520,
       signal: controller.signal,
     })
       .then((rendered) => {
@@ -1404,7 +1404,7 @@ function WorkspacePrintModalInner({
           )}
         >
           {printableEntries.map((entry) => {
-            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a5`]
+            const fullSnapUrl = snapshots[`${entry.snapshotKey}::full::H${highlightedSku}::v${itemsVersion}::a6`]
             const activeSkuFilter = highlightedSku !== "ALL" ? highlightedSku : null
 
             // Compartimento / Espaço Aberto
@@ -1564,7 +1564,7 @@ function WorkspacePrintModalInner({
                 <div
                   className={cn(
                     compactLayout ? "p-0.5" : "p-2",
-                    isFullDriveMode ? "grid grid-cols-[240px_1fr] gap-2 items-start" : "block"
+                    isFullDriveMode ? "grid grid-cols-[260px_1fr] gap-2 items-start" : "block"
                   )}
                 >
                   {isFullDriveMode && (
@@ -1626,14 +1626,14 @@ function WorkspacePrintModalInner({
                       })
 
                       const perLevelSnapUrl =
-                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a5`]
+                        snapshots[`${entry.snapshotKey}::lvl_${lvl}::H${highlightedSku}::v${itemsVersion}::a6`]
 
                       return (
                         <div
                           key={lvl}
                           className={cn(
                             "flex items-stretch gap-0.5",
-                            isPerLevelMode && (compactLayout ? "min-h-[64px]" : "min-h-[78px]")
+                            isPerLevelMode && (compactLayout ? "min-h-[82px]" : "min-h-[100px]")
                           )}
                         >
                           <div
@@ -1667,7 +1667,7 @@ function WorkspacePrintModalInner({
                               const depthsKey = group.depths.join(",")
                               const perGroupSnapUrl =
                                 snapshots[
-                                  `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a5`
+                                  `${entry.snapshotKey}::lvl_${lvl}_g_${gIdx}_${depthsKey}::H${highlightedSku}::v${itemsVersion}::a6`
                                 ]
                               const isMatchedByFilter =
                                 !activeSkuFilter ||
@@ -1678,14 +1678,14 @@ function WorkspacePrintModalInner({
                                   key={gIdx}
                                   className={cn(
                                     "flex border border-slate-800 items-stretch",
-                                    isPerLevelMode && "flex-1 -mt-[1px] first:mt-0",
+                                    isPerLevelMode && "grow shrink-0 basis-auto -mt-[1px] first:mt-0",
                                     isPerLevelSkuMode
                                       ? compactLayout
-                                        ? "min-h-[58px]"
-                                        : "min-h-[70px]"
+                                        ? "min-h-[72px]"
+                                        : "min-h-[88px]"
                                       : compactLayout
-                                      ? "min-h-[0.95rem]"
-                                      : "min-h-[1.15rem]",
+                                      ? "min-h-[1rem]"
+                                      : "min-h-[1.2rem]",
                                     !isMatchedByFilter && "opacity-45"
                                   )}
                                 >
@@ -1732,14 +1732,14 @@ function WorkspacePrintModalInner({
                                           <div
                                             key={iIdx}
                                             className={cn(
-                                              "flex flex-1 items-center min-w-0",
+                                              "flex grow shrink-0 basis-auto items-stretch min-w-0",
                                               iIdx > 0 && "border-t border-slate-800"
                                             )}
                                           >
                                             <div
                                               className={cn(
                                                 "flex-1 border-r border-slate-800 min-w-0 flex items-center gap-1",
-                                                compactLayout ? "px-1 py-[1px]" : "px-1.5 py-0.5"
+                                                compactLayout ? "px-1 py-[2px]" : "px-1.5 py-0.5"
                                               )}
                                             >
                                               {(isPerLevelMode || isPerLevelSkuMode) && (
@@ -1784,7 +1784,7 @@ function WorkspacePrintModalInner({
                                             <div
                                               className={cn(
                                                 "flex flex-col items-end justify-center shrink-0 leading-none",
-                                                compactLayout ? "w-10 px-1" : "w-14 px-1.5"
+                                                compactLayout ? "w-9 px-1" : "w-13 px-1.5"
                                               )}
                                             >
                                               <span
@@ -1816,7 +1816,7 @@ function WorkspacePrintModalInner({
                                     <div
                                       className={cn(
                                         "shrink-0 bg-white flex items-center justify-center p-[2px]",
-                                        compactLayout ? "w-[128px]" : "w-[158px]"
+                                        compactLayout ? "w-[140px]" : "w-[174px]"
                                       )}
                                       title={`Nível ${lvlLabel} · P ${depthText} · Mini setas indicando Produto, Nível e Profundidade`}
                                     >
@@ -1827,7 +1827,7 @@ function WorkspacePrintModalInner({
                                           alt={`3D N${lvlLabel} P${depthText}`}
                                           className={cn(
                                             "w-full h-auto block object-contain",
-                                            compactLayout ? "max-h-[74px]" : "max-h-[92px]"
+                                            compactLayout ? "max-h-[96px]" : "max-h-[118px]"
                                           )}
                                         />
                                       ) : (
@@ -1853,7 +1853,7 @@ function WorkspacePrintModalInner({
                             <div
                               className={cn(
                                 "border border-slate-800 bg-white flex items-center justify-center p-[2px] shrink-0",
-                                compactLayout ? "w-[138px]" : "w-[172px]"
+                                compactLayout ? "w-[152px]" : "w-[190px]"
                               )}
                               title={`Vista 3D isolada do Nível ${lvlLabel} com mini setas de Produto, Nível e Profundidade`}
                             >
@@ -1864,7 +1864,7 @@ function WorkspacePrintModalInner({
                                   alt={`3D Nível ${lvlLabel}`}
                                   className={cn(
                                     "w-full h-auto block object-contain",
-                                    compactLayout ? "max-h-[82px]" : "max-h-[104px]"
+                                    compactLayout ? "max-h-[108px]" : "max-h-[132px]"
                                   )}
                                 />
                               ) : (
