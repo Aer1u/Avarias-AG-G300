@@ -440,11 +440,10 @@ function buildChannelLevelGroups(
     }
   })
 
-  // Segue a lógica de impressão do Mapeamento G300:
-  // ordena profundidades (1, 2, 3...) e só unifica paletes contíguos quando possuem
-  // o mesmo código E a mesma quantidade por palete (completo separado de fracionado).
+  // Cada profundidade (1, 2, 3...) permanece separada em sua própria linha,
+  // independentemente de ter o mesmo código e quantidade igual;
+  // apenas itens MIX dentro da mesma profundidade permanecem agrupados na célula.
   const orderedGroups: LevelDepthGroup[] = []
-  let lastSlotSig: string | null = null
 
   const depthsToScan = showEmptyChecklist
     ? Array.from({ length: entry.depths }, (_, i) => i + 1)
@@ -461,43 +460,22 @@ function buildChannelLevelGroups(
           primarySku: "",
           color: "#0284c7",
         })
-        lastSlotSig = null
       }
       return
     }
 
     const currentItems = [...rawSlotItems].sort((a, b) => a.sku.localeCompare(b.sku))
-    const slotSig = currentItems
-      .map((i) => `${i.sku}_${i.quantidade}_${i.isAvaria ? 1 : 0}_${i.tipoAvaria || ""}`)
-      .join("|")
-    const lastGroup = orderedGroups[orderedGroups.length - 1]
-
-    if (lastGroup && !lastGroup.isEmpty && lastSlotSig === slotSig) {
-      lastGroup.depths.push(d)
-      currentItems.forEach((cur, idx) => {
-        const target = lastGroup.items[idx]
-        if (target && target.sku === cur.sku) {
-          target.quantidade += cur.quantidade
-          target.slotQtys = [...(target.slotQtys || []), cur.quantidade]
-          if (cur.isAvaria) target.isAvaria = true
-          if (!target.tipoAvaria && cur.tipoAvaria) target.tipoAvaria = cur.tipoAvaria
-          if (!target.descricao && cur.descricao) target.descricao = cur.descricao
-        }
-      })
-    } else {
-      const primarySku = currentItems[0]?.sku || ""
-      orderedGroups.push({
-        depths: [d],
-        items: currentItems.map((ci) => ({
-          ...ci,
-          slotQtys: ci.slotQtys ? [...ci.slotQtys] : [ci.quantidade],
-        })),
-        isEmpty: false,
-        primarySku,
-        color: skuColorMap.get(primarySku) || "#f59e0b",
-      })
-      lastSlotSig = slotSig
-    }
+    const primarySku = currentItems[0]?.sku || ""
+    orderedGroups.push({
+      depths: [d],
+      items: currentItems.map((ci) => ({
+        ...ci,
+        slotQtys: ci.slotQtys ? [...ci.slotQtys] : [ci.quantidade],
+      })),
+      isEmpty: false,
+      primarySku,
+      color: skuColorMap.get(primarySku) || "#f59e0b",
+    })
   })
 
   return orderedGroups
