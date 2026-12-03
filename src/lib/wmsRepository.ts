@@ -229,16 +229,20 @@ export function generateUniqueObjectCode(
  * 2. Canais com IDs e códigos únicos vinculados ao código do objeto pai.
  * 3. Remoção total de `occupancy`, `currentOccupancy` e `occupiedPositions` do JSON.
  */
-export function sanitizeWorkspaceObjects(rawObjects: MapObject[]): MapObject[] {
+export function sanitizeWorkspaceObjects(
+  rawObjects: MapObject[],
+  workspaceId?: string
+): MapObject[] {
   const usedCodes = new Set<string>()
+  const isCanonicalG300Scope = !workspaceId || workspaceId === "ws_demo_g300"
 
   return rawObjects.map((obj) => {
     const rawProps = { ...(obj.props || {}) }
     delete rawProps.currentOccupancy
 
-    // Resolve código canônico conhecido ou garante unicidade
+    // Resolve código canônico conhecido (apenas no G300 oficial) ou garante unicidade
     let candidateCode =
-      CANONICAL_G300_CODES[obj.id] ||
+      (isCanonicalG300Scope ? CANONICAL_G300_CODES[obj.id] : undefined) ||
       String(rawProps.code || obj.label || obj.id.slice(0, 8)).trim()
 
     if (!candidateCode) {
@@ -254,8 +258,8 @@ export function sanitizeWorkspaceObjects(rawObjects: MapObject[]): MapObject[] {
     usedCodes.add(uniqueCode.toUpperCase())
     rawProps.code = uniqueCode
 
-    // Corrige lado conhecido inconsistente do BLOCO 2G IMPAR
-    if (obj.id === "aa1ff9ff-8093-464d-a796-20da70063de4" && rawProps.lado === "PAR") {
+    // Corrige lado conhecido inconsistente do BLOCO 2G IMPAR (apenas G300 oficial)
+    if (isCanonicalG300Scope && obj.id === "aa1ff9ff-8093-464d-a796-20da70063de4" && rawProps.lado === "PAR") {
       rawProps.lado = "IMPAR"
     }
 
@@ -302,17 +306,20 @@ export function sanitizeWorkspaceObjects(rawObjects: MapObject[]): MapObject[] {
  * Higieniza uma string JSON `mapData` antes de salvar em disco ou no Supabase,
  * garantindo que nenhum dado operacional de estoque ou ocupação manual seja gravado no layout.
  */
-export function stripOperationalStockFromMapData(mapDataStr?: string): string | undefined {
+export function stripOperationalStockFromMapData(
+  mapDataStr?: string,
+  workspaceId?: string
+): string | undefined {
   if (!mapDataStr) return mapDataStr
   try {
     const parsed = JSON.parse(mapDataStr)
     if (Array.isArray(parsed)) {
-      return JSON.stringify(sanitizeWorkspaceObjects(parsed as MapObject[]))
+      return JSON.stringify(sanitizeWorkspaceObjects(parsed as MapObject[], workspaceId))
     }
     if (parsed && typeof parsed === "object" && Array.isArray(parsed.objects)) {
       return JSON.stringify({
         ...parsed,
-        objects: sanitizeWorkspaceObjects(parsed.objects as MapObject[]),
+        objects: sanitizeWorkspaceObjects(parsed.objects as MapObject[], workspaceId),
       })
     }
     return mapDataStr
@@ -670,7 +677,7 @@ export async function syncWorkspaceLayoutToWms(params: {
 
   try {
     const wsUuid = toWorkspaceUuid(params.workspaceId)
-    const sanitized = sanitizeWorkspaceObjects(params.objects)
+    const sanitized = sanitizeWorkspaceObjects(params.objects, params.workspaceId)
 
     const { data: existingGalpao } = await supabase
       .from("wms_galpoes")

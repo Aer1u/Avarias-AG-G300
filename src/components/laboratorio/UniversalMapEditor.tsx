@@ -63,7 +63,7 @@ import {
 } from "../MapLibrary/unitConverter"
 import { FLOOR_SURFACES, FLOOR_SURFACES_LIST, type FloorMaterialType } from "../MapLibrary/floorSurfaces"
 import { ensureDriveChannels } from "../MapLibrary/spatialContainment"
-import { getLocalItems, saveLocalItems } from "@/lib/mapeamentosStorage"
+import { getLocalItems, saveLocalItems, type MapeamentoItem } from "@/lib/mapeamentosStorage"
 import {
   getSystemBalanceSnapshot,
   applyNonOriginPositionChange,
@@ -425,19 +425,27 @@ export default function UniversalMapEditor({
             const parsed = JSON.parse(ws.mapData)
             if (Array.isArray(parsed)) {
               skipNextAutoSaveRef.current = true
-              resetHistory(sanitizeWorkspaceObjects(parsed))
+              resetHistory(sanitizeWorkspaceObjects(parsed, workspaceId))
             } else if (parsed && typeof parsed === "object" && Array.isArray(parsed.objects)) {
               skipNextAutoSaveRef.current = true
-              resetHistory(sanitizeWorkspaceObjects(parsed.objects))
+              resetHistory(sanitizeWorkspaceObjects(parsed.objects, workspaceId))
               if (parsed.levelsConfig) setLevelsConfig(parsed.levelsConfig)
               if (parsed.depthConfig) setDepthConfig(parsed.depthConfig)
               if (parsed.modelDefaults && typeof parsed.modelDefaults === "object") {
                 setModelDefaults(parsed.modelDefaults)
               }
+            } else {
+              skipNextAutoSaveRef.current = true
+              resetHistory([])
             }
           } catch {
             // mapData corrompido — começa em branco
+            skipNextAutoSaveRef.current = true
+            resetHistory([])
           }
+        } else {
+          skipNextAutoSaveRef.current = true
+          resetHistory([])
         }
       })
       .finally(() => {
@@ -455,12 +463,12 @@ export default function UniversalMapEditor({
   const serializeMapPayload = useCallback(() => {
     return JSON.stringify({
       version: 2,
-      objects: sanitizeWorkspaceObjects(objects),
+      objects: sanitizeWorkspaceObjects(objects, workspaceId),
       levelsConfig,
       depthConfig,
       modelDefaults,
     })
-  }, [objects, levelsConfig, depthConfig, modelDefaults])
+  }, [objects, levelsConfig, depthConfig, modelDefaults, workspaceId])
 
   // ── Workspace: auto-save com debounce após qualquer mudança (apenas editores) ──
   useEffect(() => {
@@ -884,10 +892,21 @@ export default function UniversalMapEditor({
       }
     }
 
-    // 2. Bloqueia exclusão se houver paletes ou itens ativos alocados na estrutura
+    // 2. Bloqueia exclusão se houver paletes ou itens ativos alocados na estrutura (escopo estrito do workspace atual)
+    const isItemInCurrentWorkspace = (it: MapeamentoItem) => {
+      if (!workspaceId) return it.mapeamentoId.endsWith(`_${selectedId}`)
+      if (
+        it.mapeamentoId === `ws_${workspaceId}_${selectedId}` ||
+        it.mapeamentoId === `comp_${workspaceId}_${selectedId}`
+      ) {
+        return true
+      }
+      return systems.some((s) => it.mapeamentoId === getSystemPositionKey(s.id, selectedId))
+    }
+
     const allItems = getLocalItems()
     const occupiedForObj = allItems.filter(
-      (it) => it.mapeamentoId.endsWith(`_${selectedId}`) && (Number(it.quantidade) || 0) > 0
+      (it) => isItemInCurrentWorkspace(it) && (Number(it.quantidade) || 0) > 0
     )
 
     if (occupiedForObj.length > 0) {
@@ -918,7 +937,7 @@ export default function UniversalMapEditor({
         }
       })
 
-      const remainingItems = getLocalItems().filter((it) => !it.mapeamentoId.endsWith(`_${selectedId}`))
+      const remainingItems = getLocalItems().filter((it) => !isItemInCurrentWorkspace(it))
       saveLocalItems(remainingItems)
     }
 
@@ -935,7 +954,7 @@ export default function UniversalMapEditor({
 
     setObjects((prev) => prev.filter((o) => o.id !== selectedId))
     setSelectedId(null)
-  }, [selectedId, can, primaryRole, systems, updateSystem, setObjects])
+  }, [selectedId, workspaceId, can, primaryRole, systems, updateSystem, setObjects])
 
   // ── Ordenação de Camadas ─────────────────────────────────────
   const handleBringForward = useCallback(() => {
@@ -1370,23 +1389,59 @@ export default function UniversalMapEditor({
       },
     ]
 
-    resetHistory(demo)
-    setSelectedId("drive_G300004G0281")
+    const shouldIsolateTemplateIds = Boolean(workspaceId && workspaceId !== "ws_demo_g300")
+    if (shouldIsolateTemplateIds) {
+      const idMap = new Map<string, string>()
+      demo.forEach((o) => {
+        idMap.set(o.id, crypto.randomUUID())
+      })
+      const remappedDemo = demo.map((o) => {
+        const newId = idMap.get(o.id) || crypto.randomUUID()
+        const nextProps: Record<string, unknown> = { ...(o.props || {}) }
+        if (typeof nextProps.streetId === "string" && idMap.has(nextProps.streetId)) {
+          nextProps.streetId = idMap.get(nextProps.streetId)
+        }
+        if (Array.isArray(nextProps.channels)) {
+          nextProps.channels = (nextProps.channels as Array<Record<string, unknown>>).map((ch, idx) => {
+            const laneIdx = Number(ch.laneIndex ?? idx + 1)
+            return {
+              ...ch,
+              id: `chan_${newId}_${laneIdx}`,
+              driveId: newId,
+              occupancy: 0,
+              occupiedPositions: [],
+            }
+          })
+        }
+        return {
+          ...o,
+          id: newId,
+          parentId: o.parentId ? idMap.get(o.parentId) || o.parentId : undefined,
+          props: nextProps,
+        }
+      })
+      resetHistory(remappedDemo)
+      setSelectedId(remappedDemo[0]?.id || null)
+    } else {
+      resetHistory(demo)
+      setSelectedId("drive_G300004G0281")
+    }
     requestAnimationFrame(() => {
       setTimeout(() => {
         canvasRef.current?.fitToScreen()
       }, 80)
     })
-  }, [resetHistory])
+  }, [resetHistory, workspaceId])
 
-  // ── Auto-carregar demonstração com proporções reais na montagem inicial ─
+  // ── Auto-carregar demonstração com proporções reais apenas no Lab (nunca em workspaces novos) ─
   const hasInitialized = useRef(false)
   useEffect(() => {
+    if (workspaceId) return
     if (!hasInitialized.current && objects.length === 0) {
       hasInitialized.current = true
       handleLoadTemplate()
     }
-  }, [handleLoadTemplate, objects.length])
+  }, [handleLoadTemplate, objects.length, workspaceId])
 
   // ── Atalhos de Teclado ───────────────────────────────────────
   useEffect(() => {

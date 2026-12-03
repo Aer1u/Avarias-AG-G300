@@ -135,7 +135,7 @@ class WorkspacesService {
       .then(async () => {
         try {
           const wsUuid = toWorkspaceUuid(ws.id)
-          const cleanMapData = stripOperationalStockFromMapData(ws.mapData)
+          const cleanMapData = stripOperationalStockFromMapData(ws.mapData, ws.id)
           const cleanWs: WorkspaceMap = {
             ...ws,
             mapData: cleanMapData,
@@ -389,7 +389,7 @@ class WorkspacesService {
                   ownerEmail: String(parsed.ownerEmail || row.responsible || "admin@nexus.local"),
                   ownerName: String(parsed.ownerName || parsed.ownerEmail || row.name || "Owner"),
                   objectsCount: Number(parsed.objectsCount) || 0,
-                  mapData: stripOperationalStockFromMapData(parsed.mapData),
+                  mapData: stripOperationalStockFromMapData(parsed.mapData, String(parsed.id)),
                   createdAt: String(parsed.createdAt || row.created_at || new Date().toISOString()),
                   updatedAt: String(parsed.updatedAt || row.updated_at || new Date().toISOString()),
                   tags: Array.isArray(parsed.tags) ? parsed.tags : [],
@@ -603,7 +603,7 @@ class WorkspacesService {
     const cleanPartial: Partial<WorkspaceMap> = {
       ...partial,
       ...(partial.mapData !== undefined
-        ? { mapData: stripOperationalStockFromMapData(partial.mapData) }
+        ? { mapData: stripOperationalStockFromMapData(partial.mapData, ws.id) }
         : {}),
     }
 
