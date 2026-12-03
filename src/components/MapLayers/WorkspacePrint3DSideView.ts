@@ -48,6 +48,8 @@ export interface Side3DSnapshotRequest {
   slotAnnotations?: Side3DSlotAnnotation[]
   /** Indica se a fatia é de conferência vazia (exibe mini seta apontando para o vão vazio) */
   isEmptySlice?: boolean
+  /** Quando true, oculta totalmente paletes e trilhos de outros níveis/códigos (sem transparência fraca), mantendo a estrutura identificadora limpa */
+  hideInactiveElements?: boolean
 }
 
 function isVisibleInHierarchy(obj: THREE.Object3D, root: THREE.Object3D): boolean {
@@ -150,7 +152,12 @@ function drawMiniArrow(
   color: string,
   lineWidth: number,
   headLen: number,
-  dashed: boolean = false
+  dashed: boolean = false,
+  opts?: {
+    halo?: boolean
+    originDotRadius?: number
+    originDotColor?: string
+  }
 ) {
   const dx = x2 - x1
   const dy = y2 - y1
@@ -158,13 +165,45 @@ function drawMiniArrow(
   if (dist < 2) return
 
   const angle = Math.atan2(dy, dx)
+  const drawHeadPath = (len: number) => {
+    ctx.beginPath()
+    ctx.moveTo(x2, y2)
+    ctx.lineTo(
+      x2 - len * Math.cos(angle - Math.PI / 6),
+      y2 - len * Math.sin(angle - Math.PI / 6)
+    )
+    ctx.lineTo(
+      x2 - len * Math.cos(angle + Math.PI / 6),
+      y2 - len * Math.sin(angle + Math.PI / 6)
+    )
+    ctx.closePath()
+  }
+
   ctx.save()
+  ctx.lineCap = "round"
+  ctx.lineJoin = "round"
+
+  if (opts?.halo) {
+    ctx.strokeStyle = "#ffffff"
+    ctx.fillStyle = "#ffffff"
+    ctx.lineWidth = lineWidth + 2.8
+    if (dashed) ctx.setLineDash([5, 3])
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+
+    ctx.setLineDash([])
+    drawHeadPath(headLen + 1.8)
+    ctx.fill()
+    ctx.stroke()
+  }
+
   ctx.strokeStyle = color
   ctx.fillStyle = color
   ctx.lineWidth = lineWidth
-  ctx.lineCap = "round"
-  ctx.lineJoin = "round"
-  if (dashed) ctx.setLineDash([4, 3])
+  if (dashed) ctx.setLineDash([5, 3])
+  else ctx.setLineDash([])
 
   ctx.beginPath()
   ctx.moveTo(x1, y1)
@@ -172,19 +211,48 @@ function drawMiniArrow(
   ctx.stroke()
 
   ctx.setLineDash([])
-  ctx.beginPath()
-  ctx.moveTo(x2, y2)
-  ctx.lineTo(
-    x2 - headLen * Math.cos(angle - Math.PI / 6),
-    y2 - headLen * Math.sin(angle - Math.PI / 6)
-  )
-  ctx.lineTo(
-    x2 - headLen * Math.cos(angle + Math.PI / 6),
-    y2 - headLen * Math.sin(angle + Math.PI / 6)
-  )
-  ctx.closePath()
+  drawHeadPath(headLen)
   ctx.fill()
+
+  if (opts?.originDotRadius && opts.originDotRadius > 0) {
+    ctx.beginPath()
+    ctx.arc(x2, y2, opts.originDotRadius + 1.4, 0, Math.PI * 2)
+    ctx.fillStyle = "#ffffff"
+    ctx.fill()
+
+    ctx.beginPath()
+    ctx.arc(x2, y2, opts.originDotRadius, 0, Math.PI * 2)
+    ctx.fillStyle = opts.originDotColor || color
+    ctx.fill()
+  }
+
   ctx.restore()
+}
+
+function measureRoundedTag(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  opts: {
+    fontSize: number
+    fontWeight?: string
+    fontFamily?: string
+    padX: number
+    padY: number
+    dotColor?: string
+  }
+): { w: number; h: number } {
+  const family = opts.fontFamily || "Inter, Arial, sans-serif"
+  const weight = opts.fontWeight || "600"
+  ctx.save()
+  ctx.font = `${weight} ${opts.fontSize}px ${family}`
+  const metrics = ctx.measureText(text)
+  ctx.restore()
+  const dotRadius = Math.max(2.5, Math.round(opts.fontSize * 0.16))
+  const dotSpace = opts.dotColor ? dotRadius * 2 + 5 : 0
+  return {
+    w: metrics.width + opts.padX * 2 + dotSpace,
+    h: opts.fontSize + opts.padY * 2,
+  }
 }
 
 function drawRoundedTag(
@@ -245,6 +313,318 @@ function drawRoundedTag(
   return { x, y, w, h }
 }
 
+interface SingleBayOverlayInfo {
+  palletBaseZ: number
+  baseH: number
+  loadH: number
+  level: number
+}
+
+function buildSingleLevelBayGroup(
+  laneWidth: number,
+  depthLen: number,
+  depths: number,
+  level: number,
+  nomLoadH: number,
+  isDriveThrough: boolean,
+  req: Side3DSnapshotRequest,
+  disposables: Array<{ dispose: () => void }>
+): {
+  group: THREE.Group
+  bayBox: THREE.Box3
+  overlayInfo: SingleBayOverlayInfo
+} {
+  const group = new THREE.Group()
+  const slotStepY = depthLen / Math.max(1, depths)
+  const baseH = 0.12
+  const loadH = Math.max(0.9, Math.min(1.4, nomLoadH))
+  const isGroundLevel = level === 1
+  const railThick = 0.06
+  const railZ = isGroundLevel ? 0.02 : Math.min(0.46, Math.max(0.34, loadH * 0.34))
+  const palletBaseZ = isGroundLevel ? 0.02 : railZ + railThick / 2
+  const bayTopZ = palletBaseZ + baseH + loadH + 0.24
+
+  // Barras de ferro com transparência leve para não cobrir os paletes nem esconder as grades do fundo
+  const colMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#475569"),
+    roughness: 0.5,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  })
+  const colEdgeMat = new THREE.LineBasicMaterial({
+    color: new THREE.Color("#1e293b"),
+    transparent: true,
+    opacity: 0.26,
+  })
+  const beamMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#ea580c"),
+    roughness: 0.38,
+    metalness: 0.25,
+    transparent: true,
+    opacity: 0.78,
+  })
+  const topRailMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#475569"),
+    roughness: 0.5,
+    metalness: 0.3,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  })
+  const braceMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#64748b"),
+    roughness: 0.55,
+    metalness: 0.25,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+  })
+  const backGridMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#475569"),
+    roughness: 0.55,
+    metalness: 0.28,
+    transparent: true,
+    opacity: 0.56,
+  })
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#92400e"),
+    roughness: 0.78,
+    metalness: 0.05,
+  })
+  const loadEdgeMat = new THREE.LineBasicMaterial({
+    color: new THREE.Color("#0f172a"),
+    transparent: true,
+    opacity: 0.48,
+  })
+  disposables.push(
+    colMat,
+    colEdgeMat,
+    beamMat,
+    topRailMat,
+    braceMat,
+    backGridMat,
+    deckMat,
+    loadEdgeMat
+  )
+
+  const colDim = 0.075
+  const colXLeft = -laneWidth / 2 + colDim / 2
+  const colXRight = laneWidth / 2 - colDim / 2
+  const colGeo = new THREE.BoxGeometry(colDim, colDim, bayTopZ)
+  const colEdgesGeo = new THREE.EdgesGeometry(colGeo)
+  disposables.push(colGeo, colEdgesGeo)
+
+  for (let d = 0; d <= depths; d++) {
+    const yPos = -depthLen / 2 + slotStepY * d
+    const farCol = new THREE.Mesh(colGeo, backGridMat)
+    farCol.position.set(colXLeft, yPos, bayTopZ / 2)
+    farCol.add(new THREE.LineSegments(colEdgesGeo, colEdgeMat))
+    farCol.renderOrder = 1
+    group.add(farCol)
+
+    const nearCol = new THREE.Mesh(colGeo, colMat)
+    nearCol.position.set(colXRight, yPos, bayTopZ / 2)
+    nearCol.add(new THREE.LineSegments(colEdgesGeo, colEdgeMat))
+    nearCol.renderOrder = 4
+    group.add(nearCol)
+  }
+
+  // Travessas longitudinais superiores + portais frontal e traseiro
+  const longTopGeo = new THREE.BoxGeometry(0.05, depthLen, 0.05)
+  const portalTopGeo = new THREE.BoxGeometry(laneWidth, 0.05, 0.05)
+  disposables.push(longTopGeo, portalTopGeo)
+
+  const farTopBar = new THREE.Mesh(longTopGeo, backGridMat)
+  farTopBar.position.set(colXLeft, 0, bayTopZ)
+  farTopBar.renderOrder = 1
+  group.add(farTopBar)
+
+  const nearTopBar = new THREE.Mesh(longTopGeo, topRailMat)
+  nearTopBar.position.set(colXRight, 0, bayTopZ)
+  nearTopBar.renderOrder = 4
+  group.add(nearTopBar)
+
+  ;[-depthLen / 2, depthLen / 2].forEach((cy, idx) => {
+    const pBar = new THREE.Mesh(portalTopGeo, idx === 1 ? backGridMat : topRailMat)
+    pBar.position.set(0, cy, bayTopZ)
+    pBar.renderOrder = idx === 1 ? 1 : 4
+    group.add(pBar)
+  })
+
+  // Grades laterais do fundo (lado oposto à câmera: barras horizontais + X em todos os vãos)
+  const farSideRailGeo = new THREE.BoxGeometry(0.036, depthLen, 0.036)
+  disposables.push(farSideRailGeo)
+  ;[0.22, palletBaseZ + baseH + loadH * 0.52].forEach((rz) => {
+    const farRail = new THREE.Mesh(farSideRailGeo, backGridMat)
+    farRail.position.set(colXLeft, 0, rz)
+    farRail.renderOrder = 1
+    group.add(farRail)
+  })
+
+  // Contraventamento diagonal em todos os vãos no lado do fundo + extremidades na frente
+  if (depths >= 1) {
+    const diagSpanY = slotStepY
+    const diagSpanZ = bayTopZ * 0.78
+    const diagLen = Math.hypot(diagSpanY, diagSpanZ)
+    const diagAngle = Math.atan2(diagSpanZ, diagSpanY)
+    const diagGeo = new THREE.BoxGeometry(0.028, diagLen, 0.028)
+    disposables.push(diagGeo)
+
+    for (let bIdx = 0; bIdx < depths; bIdx++) {
+      const midY = -depthLen / 2 + (bIdx + 0.5) * slotStepY
+      const midZ = bayTopZ * 0.46
+      const farDiagA = new THREE.Mesh(diagGeo, backGridMat)
+      farDiagA.position.set(colXLeft, midY, midZ)
+      farDiagA.rotation.x = diagAngle
+      farDiagA.renderOrder = 1
+      group.add(farDiagA)
+
+      const farDiagB = new THREE.Mesh(diagGeo, backGridMat)
+      farDiagB.position.set(colXLeft, midY, midZ)
+      farDiagB.rotation.x = -diagAngle
+      farDiagB.renderOrder = 1
+      group.add(farDiagB)
+    }
+
+    const nearBraceIndices = depths > 1 ? [0, depths - 1] : [0]
+    nearBraceIndices.forEach((bIdx) => {
+      const midY = -depthLen / 2 + (bIdx + 0.5) * slotStepY
+      const midZ = bayTopZ * 0.46
+      const nearDiag = new THREE.Mesh(diagGeo, braceMat)
+      nearDiag.position.set(colXRight, midY, midZ)
+      nearDiag.rotation.x = bIdx === 0 ? diagAngle : -diagAngle
+      nearDiag.renderOrder = 4
+      group.add(nearDiag)
+    })
+  }
+
+  // Grade / Travamento posterior explícito no fundo do canal (y = +depthLen / 2)
+  if (!isDriveThrough) {
+    const rearY = depthLen / 2
+    const rearHorizGeo = new THREE.BoxGeometry(laneWidth, 0.04, 0.04)
+    const rearVertGeo = new THREE.BoxGeometry(0.036, 0.036, bayTopZ)
+    const braceSpanX = Math.max(0.25, laneWidth - colDim * 0.8)
+    const rearSpanZ = Math.max(0.25, bayTopZ - 0.22)
+    const rearDiagLen = Math.hypot(braceSpanX, rearSpanZ)
+    const rearAngle = Math.atan2(rearSpanZ, braceSpanX)
+    const rearDiagGeo = new THREE.BoxGeometry(rearDiagLen, 0.03, 0.03)
+    disposables.push(rearHorizGeo, rearVertGeo, rearDiagGeo)
+
+    ;[0.22, bayTopZ * 0.52].forEach((tz) => {
+      const tie = new THREE.Mesh(rearHorizGeo, backGridMat)
+      tie.position.set(0, rearY, tz)
+      tie.renderOrder = 1
+      group.add(tie)
+    })
+
+    const centerPost = new THREE.Mesh(rearVertGeo, backGridMat)
+    centerPost.position.set(0, rearY, bayTopZ / 2)
+    centerPost.renderOrder = 1
+    group.add(centerPost)
+
+    const rearDiagA = new THREE.Mesh(rearDiagGeo, backGridMat)
+    rearDiagA.position.set(0, rearY, (0.22 + bayTopZ) / 2)
+    rearDiagA.rotation.y = rearAngle
+    rearDiagA.renderOrder = 1
+    group.add(rearDiagA)
+
+    const rearDiagB = new THREE.Mesh(rearDiagGeo, backGridMat)
+    rearDiagB.position.set(0, rearY, (0.22 + bayTopZ) / 2)
+    rearDiagB.rotation.y = -rearAngle
+    rearDiagB.renderOrder = 1
+    group.add(rearDiagB)
+  }
+
+  // Longarina laranja de apoio do nível (para N2+; N1 apoia direto no piso/chão)
+  if (!isGroundLevel) {
+    const beamGeo = new THREE.BoxGeometry(0.065, depthLen, railThick)
+    const crossBeamGeo = new THREE.BoxGeometry(laneWidth, 0.055, railThick)
+    disposables.push(beamGeo, crossBeamGeo)
+
+    const farBeam = new THREE.Mesh(beamGeo, beamMat)
+    farBeam.position.set(colXLeft + 0.05, 0, railZ)
+    farBeam.renderOrder = 1
+    group.add(farBeam)
+
+    const nearBeam = new THREE.Mesh(beamGeo, beamMat)
+    nearBeam.position.set(colXRight - 0.05, 0, railZ)
+    nearBeam.renderOrder = 4
+    group.add(nearBeam)
+
+    ;[-depthLen / 2, depthLen / 2].forEach((by, idx) => {
+      const cb = new THREE.Mesh(crossBeamGeo, beamMat)
+      cb.position.set(0, by, railZ)
+      cb.renderOrder = idx === 1 ? 1 : 4
+      group.add(cb)
+    })
+  }
+
+  // Paletes ativos exclusivamente deste nível (opacos com renderOrder=2 para ficarem nítidos entre a grade de fundo e as barras transparentes frontais)
+  const pWidth = Math.min(laneWidth * 0.84, Math.max(0.5, laneWidth * 0.76))
+  const pDepth = Math.min(slotStepY * 0.88, Math.max(0.55, slotStepY * 0.82))
+  const deckGeo = new THREE.BoxGeometry(pWidth, pDepth, baseH)
+  const loadGeo = new THREE.BoxGeometry(pWidth * 0.94, pDepth * 0.94, loadH)
+  const loadEdgesGeo = new THREE.EdgesGeometry(loadGeo)
+  const deckEdgesGeo = new THREE.EdgesGeometry(deckGeo)
+  disposables.push(deckGeo, loadGeo, loadEdgesGeo, deckEdgesGeo)
+
+  const colorMatCache = new Map<string, THREE.MeshStandardMaterial>()
+  const getLoadMat = (hex: string) => {
+    const found = colorMatCache.get(hex)
+    if (found) return found
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(hex),
+      roughness: 0.42,
+      metalness: 0.06,
+    })
+    colorMatCache.set(hex, mat)
+    disposables.push(mat)
+    return mat
+  }
+
+  for (let d = 1; d <= depths; d++) {
+    const slotKey = `${level}_${d}`
+    const hasSlotSource =
+      req.highlightDepths != null
+        ? req.highlightDepths.includes(d)
+        : req.slotColors != null
+        ? Boolean(req.slotColors[slotKey])
+        : false
+    const isActive = hasSlotSource && !req.isEmptySlice
+    if (!isActive) continue
+
+    const posY = -depthLen / 2 + (d - 0.5) * slotStepY
+    const deck = new THREE.Mesh(deckGeo, deckMat)
+    deck.position.set(0, posY, palletBaseZ + baseH / 2)
+    deck.add(new THREE.LineSegments(deckEdgesGeo, loadEdgeMat))
+    deck.renderOrder = 2
+    group.add(deck)
+
+    const hex = req.slotColors?.[slotKey] || req.highlightColor || "#f59e0b"
+    const load = new THREE.Mesh(loadGeo, getLoadMat(hex))
+    load.position.set(0, posY, palletBaseZ + baseH + loadH / 2)
+    load.add(new THREE.LineSegments(loadEdgesGeo, loadEdgeMat))
+    load.renderOrder = 2
+    group.add(load)
+  }
+
+  group.updateWorldMatrix(true, true)
+  const bayBox = new THREE.Box3().setFromObject(group)
+
+  return {
+    group,
+    bayBox,
+    overlayInfo: {
+      palletBaseZ,
+      baseH,
+      loadH,
+      level,
+    },
+  }
+}
+
 /**
  * Desenha mini setas de chamada em 2D (sobre o snapshot 3D renderizado)
  * indicando exatamente:
@@ -261,22 +641,23 @@ function renderAnnotationOverlay(
   box: THREE.Box3,
   depthLen: number,
   heightLen: number,
-  isMini: boolean
+  isMini: boolean,
+  singleBay?: SingleBayOverlayInfo
 ) {
   const levels = Math.max(1, req.levelsCount || Number(req.object.props?.levels) || 4)
   const depths = Math.max(1, req.depthsCount || Number(req.object.props?.depth) || 4)
   const levelSpacing = heightLen / levels
   const slotStepY = depthLen / depths
   const railThick = 0.06
-  const baseH = 0.12
-  const loadH = Math.min(1.4, levelSpacing * 0.75)
+  const baseH = singleBay ? singleBay.baseH : 0.12
+  const loadH = singleBay ? singleBay.loadH : Math.min(1.4, levelSpacing * 0.75)
 
   const boxCenter = new THREE.Vector3()
   box.getCenter(boxCenter)
 
   const fontFamily = "Inter, Arial, sans-serif"
-  const lineW = isMini ? 2.0 : 2.0
-  const headL = isMini ? 7.5 : 8.0
+  const lineW = isMini ? 3.2 : 2.8
+  const headL = isMini ? 11.5 : 10.5
 
   // ── 1. MINI SETAS DE PROFUNDIDADE NA BASE (Esq: Entrada 1/A -> Dir: Fundo 3/C) ─
   const depthPoints: Array<{
@@ -318,13 +699,13 @@ function renderAnnotationOverlay(
   }
 
   const maxBaseY = Math.max(...depthPoints.map((p) => p.py))
-  const depthFontSize = isMini ? 23 : 19
-  const labelBaseY = Math.min(height - (isMini ? 16 : 16), maxBaseY + (isMini ? 24 : 25))
+  const depthFontSize = isMini ? 25 : 21
+  const labelBaseY = Math.min(height - (isMini ? 18 : 17), maxBaseY + (isMini ? 26 : 26))
 
   depthPoints.forEach((dp) => {
-    const clampedX = Math.max(isMini ? 32 : 34, Math.min(width - (isMini ? 42 : 42), dp.px))
-    const arrowTipY = Math.min(labelBaseY - (isMini ? 14 : 12), dp.py + 3)
-    const arrowStartY = labelBaseY - (isMini ? 12 : 10)
+    const clampedX = Math.max(isMini ? 34 : 36, Math.min(width - (isMini ? 46 : 44), dp.px))
+    const arrowTipY = Math.min(labelBaseY - (isMini ? 16 : 14), dp.py + 3)
+    const arrowStartY = labelBaseY - (isMini ? 14 : 12)
 
     drawMiniArrow(
       ctx,
@@ -333,9 +714,10 @@ function renderAnnotationOverlay(
       clampedX,
       arrowTipY,
       dp.active ? (req.isEmptySlice ? "#0284c7" : "#0f172a") : "#94a3b8",
-      dp.active ? lineW : lineW * 0.65,
+      dp.active ? lineW : lineW * 0.62,
       dp.active ? headL : headL * 0.72,
-      Boolean(dp.active && req.isEmptySlice)
+      Boolean(dp.active && req.isEmptySlice),
+      dp.active ? { halo: true } : undefined
     )
 
     if (dp.active) {
@@ -346,9 +728,9 @@ function renderAnnotationOverlay(
         textColor: "#0f172a",
         bgColor: "#ffffff",
         borderColor: req.isEmptySlice ? "#0284c7" : dp.color,
-        borderWidth: isMini ? 2.0 : 1.8,
-        padX: isMini ? 5 : 5,
-        padY: isMini ? 2 : 2,
+        borderWidth: isMini ? 2.4 : 2.0,
+        padX: isMini ? 6 : 6,
+        padY: isMini ? 2.5 : 2.5,
         radius: 4,
       })
     } else {
@@ -363,61 +745,78 @@ function renderAnnotationOverlay(
   })
 
   // ── 1B. LINHA DE CHÃO (z=0) + ETIQUETA EXPLÍCITA "CHÃO" À DIREITA ─────────
+  const showChaoIndicator = !singleBay || singleBay.level === 1
   const floorLeftPt = projectToCanvas(box.max.x * 0.85, -depthLen / 2 - 0.14, 0, camera, width, height)
   const floorRightPt = projectToCanvas(box.max.x * 0.85, depthLen / 2 + 0.14, 0, camera, width, height)
+  let chaoTagY = height - 20
 
-  ctx.save()
-  ctx.strokeStyle = "#334155"
-  ctx.lineWidth = isMini ? 1.8 : 1.6
-  ctx.beginPath()
-  ctx.moveTo(floorLeftPt.x, floorLeftPt.y)
-  ctx.lineTo(floorRightPt.x, floorRightPt.y)
-  ctx.stroke()
-
-  // Pequenos traços diagonais arquitetônicos indicando o solo/chão
-  const floorDx = floorRightPt.x - floorLeftPt.x
-  const floorDy = floorRightPt.y - floorLeftPt.y
-  const floorLenPx = Math.hypot(floorDx, floorDy)
-  const hatchStep = isMini ? 16 : 20
-  const hatchCount = Math.max(4, Math.floor(floorLenPx / hatchStep))
-  ctx.strokeStyle = "#64748b"
-  ctx.lineWidth = 1.1
-  for (let i = 0; i <= hatchCount; i++) {
-    const t = i / hatchCount
-    const hx = floorLeftPt.x + floorDx * t
-    const hy = floorLeftPt.y + floorDy * t
+  if (showChaoIndicator) {
+    ctx.save()
+    ctx.strokeStyle = "#334155"
+    ctx.lineWidth = isMini ? 1.8 : 1.6
     ctx.beginPath()
-    ctx.moveTo(hx, hy)
-    ctx.lineTo(hx - 4, hy + 5)
+    ctx.moveTo(floorLeftPt.x, floorLeftPt.y)
+    ctx.lineTo(floorRightPt.x, floorRightPt.y)
     ctx.stroke()
-  }
-  ctx.restore()
 
-  const chaoFontSize = isMini ? 14 : 13
-  const chaoTagY = Math.max(24, Math.min(height - 28, floorRightPt.y + 4))
-  const chaoTagX = Math.min(width - 28, floorRightPt.x + (isMini ? 32 : 34))
-  const chaoBox = drawRoundedTag(ctx, chaoTagX, chaoTagY, "CHÃO", {
-    fontSize: chaoFontSize,
-    fontWeight: "700",
-    fontFamily,
-    textColor: "#0f172a",
-    bgColor: "#e2e8f0",
-    borderColor: "#475569",
-    borderWidth: 1.5,
-    padX: 4,
-    padY: 1.5,
-    radius: 3,
-  })
-  drawMiniArrow(
-    ctx,
-    chaoBox.x - 1,
-    chaoTagY,
-    Math.min(chaoBox.x - 6, floorRightPt.x + 1),
-    floorRightPt.y,
-    "#334155",
-    isMini ? 1.8 : 1.7,
-    isMini ? 6.5 : 7.0
-  )
+    // Pequenos traços diagonais arquitetônicos indicando o solo/chão
+    const floorDx = floorRightPt.x - floorLeftPt.x
+    const floorDy = floorRightPt.y - floorLeftPt.y
+    const floorLenPx = Math.hypot(floorDx, floorDy)
+    const hatchStep = isMini ? 16 : 20
+    const hatchCount = Math.max(4, Math.floor(floorLenPx / hatchStep))
+    ctx.strokeStyle = "#64748b"
+    ctx.lineWidth = 1.1
+    for (let i = 0; i <= hatchCount; i++) {
+      const t = i / hatchCount
+      const hx = floorLeftPt.x + floorDx * t
+      const hy = floorLeftPt.y + floorDy * t
+      ctx.beginPath()
+      ctx.moveTo(hx, hy)
+      ctx.lineTo(hx - 4, hy + 5)
+      ctx.stroke()
+    }
+    ctx.restore()
+
+    const chaoFontSize = isMini ? 15 : 14
+    const chaoDims = measureRoundedTag(ctx, "CHÃO", {
+      fontSize: chaoFontSize,
+      fontWeight: "700",
+      fontFamily,
+      padX: 5,
+      padY: 2,
+    })
+    chaoTagY = Math.max(
+      chaoDims.h / 2 + 4,
+      Math.min(height - chaoDims.h / 2 - 4, floorRightPt.y + 4)
+    )
+    const chaoTagX = Math.min(
+      width - chaoDims.w / 2 - 4,
+      floorRightPt.x + chaoDims.w / 2 + (isMini ? 14 : 16)
+    )
+    const chaoBox = drawRoundedTag(ctx, chaoTagX, chaoTagY, "CHÃO", {
+      fontSize: chaoFontSize,
+      fontWeight: "700",
+      fontFamily,
+      textColor: "#0f172a",
+      bgColor: "#e2e8f0",
+      borderColor: "#475569",
+      borderWidth: 1.7,
+      padX: 5,
+      padY: 2,
+      radius: 3,
+    })
+    drawMiniArrow(
+      ctx,
+      chaoBox.x - 1,
+      chaoTagY,
+      Math.min(chaoBox.x - 7, floorRightPt.x + 1),
+      floorRightPt.y,
+      "#334155",
+      isMini ? 2.4 : 2.1,
+      isMini ? 8.5 : 8.0
+    )
+  }
 
   // ── 2. MINI SETA DE NÍVEL NA DIREITA (N1..N4) ──────────────────────────────
   const targetLevels =
@@ -425,19 +824,38 @@ function renderAnnotationOverlay(
       ? [req.highlightLevel]
       : Array.from({ length: levels }, (_, i) => i + 1)
 
-  const levelFontSize = isMini ? 22 : 17
+  const levelFontSize = singleBay ? (isMini ? 26 : 22) : isMini ? 24 : 19
+  const levelTagBoxes: Array<{ x: number; y: number; w: number; h: number }> = []
   targetLevels.forEach((lvl) => {
     const railLz = levelSpacing * (lvl - 1)
-    const posZ = lvl === 1 ? 0.02 : railLz + railThick / 2
-    const midZ = posZ + loadH * 0.48
+    const posZ = singleBay ? singleBay.palletBaseZ : lvl === 1 ? 0.02 : railLz + railThick / 2
+    const midZ = singleBay ? posZ + baseH + loadH * 0.5 : posZ + loadH * 0.48
     // Lado direito da câmera (+X) corresponde ao fundo (+depthLen/2)
     const pt = projectToCanvas(boxCenter.x, depthLen / 2, midZ, camera, width, height)
     const lbl = `N${req.levelLabels?.[lvl - 1] || lvl}`
     const isHighlighted = req.highlightLevel === lvl
+    const lvlPadX = singleBay ? 7 : 6
+    const lvlPadY = singleBay ? 3 : 2.5
+    const lvlDims = measureRoundedTag(ctx, lbl, {
+      fontSize: levelFontSize,
+      fontWeight: isHighlighted ? "700" : "600",
+      fontFamily,
+      padX: lvlPadX,
+      padY: lvlPadY,
+    })
 
-    const tagX = Math.min(width - (isMini ? 26 : 25), pt.x + (isMini ? 34 : 33))
-    const maxTagY = lvl === 1 ? chaoTagY - 26 : height - 30
-    const tagY = Math.max(18, Math.min(maxTagY, pt.y))
+    const tagX = Math.max(
+      lvlDims.w / 2 + 4,
+      Math.min(
+        width - lvlDims.w / 2 - 4,
+        pt.x + lvlDims.w / 2 + (singleBay ? 16 : isMini ? 16 : 14)
+      )
+    )
+    const maxTagY =
+      showChaoIndicator && lvl === 1
+        ? chaoTagY - 12 - lvlDims.h / 2 - 6
+        : height - lvlDims.h / 2 - 6
+    const tagY = Math.max(lvlDims.h / 2 + 4, Math.min(maxTagY, pt.y))
     const tagBox = drawRoundedTag(ctx, tagX, tagY, lbl, {
       fontSize: levelFontSize,
       fontWeight: isHighlighted ? "700" : "600",
@@ -445,23 +863,28 @@ function renderAnnotationOverlay(
       textColor: isHighlighted ? "#ffffff" : "#1e293b",
       bgColor: isHighlighted ? "#0f172a" : "#f8fafc",
       borderColor: isHighlighted ? "#0f172a" : "#94a3b8",
-      borderWidth: isMini ? 1.6 : 1.5,
-      padX: isMini ? 5 : 5,
-      padY: isMini ? 2 : 2,
-      radius: 4,
+      borderWidth: isMini ? 2.2 : 1.8,
+      padX: lvlPadX,
+      padY: lvlPadY,
+      radius: 5,
     })
+    levelTagBoxes.push(tagBox)
 
-    const targetArrowX = Math.min(tagBox.x - 8, pt.x + 4)
-    drawMiniArrow(
-      ctx,
-      tagBox.x - 2,
-      tagY,
-      targetArrowX,
-      pt.y,
-      isHighlighted ? "#0f172a" : "#64748b",
-      isHighlighted ? lineW : lineW * 0.72,
-      isHighlighted ? headL : headL * 0.78
-    )
+    if (!singleBay) {
+      const targetArrowX = Math.min(tagBox.x - 10, pt.x + 4)
+      drawMiniArrow(
+        ctx,
+        tagBox.x - 2,
+        tagY,
+        targetArrowX,
+        pt.y,
+        isHighlighted ? "#0f172a" : "#64748b",
+        isHighlighted ? lineW : lineW * 0.68,
+        isHighlighted ? headL : headL * 0.78,
+        false,
+        isHighlighted ? { halo: true } : undefined
+      )
+    }
   })
 
   // ── 2B. ETIQUETA + SETA EXPLÍCITA DA "ENTRADA" À ESQUERDA APONTANDO PARA A DIREITA ─
@@ -474,17 +897,20 @@ function renderAnnotationOverlay(
     width,
     height
   )
-  const entryFontSize = isMini ? 15 : 14
+  const entryFontSize = singleBay ? (isMini ? 17 : 16) : isMini ? 16 : 15
   ctx.save()
   ctx.font = `700 ${entryFontSize}px ${fontFamily}`
-  const approxEntryW = ctx.measureText("ENTRADA").width + 10
+  const approxEntryW = ctx.measureText("ENTRADA").width + 12
   ctx.restore()
 
   const entryTagX = Math.max(
     approxEntryW / 2 + 4,
-    Math.min(width * 0.2, entryMouthPt.x - approxEntryW * 0.5 - 14)
+    Math.min(width * 0.2, entryMouthPt.x - approxEntryW * 0.5 - (singleBay ? 18 : 16))
   )
-  const entryTagY = Math.max(54, Math.min(height - 44, entryMouthPt.y - (isMini ? 22 : 24)))
+  const entryTagY = Math.max(
+    54,
+    Math.min(height - 46, entryMouthPt.y - (singleBay ? 18 : 24))
+  )
   const entryBox = drawRoundedTag(ctx, entryTagX, entryTagY, "ENTRADA", {
     fontSize: entryFontSize,
     fontWeight: "700",
@@ -492,45 +918,64 @@ function renderAnnotationOverlay(
     textColor: "#ffffff",
     bgColor: "#0284c7",
     borderColor: "#0369a1",
-    borderWidth: 1.6,
-    padX: 5,
-    padY: 2,
+    borderWidth: 1.8,
+    padX: 6,
+    padY: 2.5,
     radius: 4,
   })
   drawMiniArrow(
     ctx,
     entryBox.x + entryBox.w + 2,
     entryTagY,
-    Math.max(entryBox.x + entryBox.w + 10, entryInsidePt.x),
+    Math.max(entryBox.x + entryBox.w + 14, entryInsidePt.x),
     entryInsidePt.y - 2,
     "#0284c7",
-    isMini ? 2.4 : 2.3,
-    isMini ? 8.5 : 8.5
+    isMini ? 3.0 : 2.8,
+    isMini ? 10.5 : 10.0,
+    false,
+    { halo: true }
   )
 
   // ── 3. MINI SETAS DO PRODUTO (SKU) NO TOPO APONTANDO PARA OS PALETES ───────
   type SkuGroup = {
     sku: string
     color: string
+    level?: number
+    lastDepth?: number
     targets: Array<{ x: number; y: number }>
   }
   const skuGroups: SkuGroup[] = []
 
   if (req.slotAnnotations && req.slotAnnotations.length > 0) {
-    const bySku = new Map<string, SkuGroup>()
-    req.slotAnnotations.forEach((ann) => {
+    // Agrupa apenas paletes CONTÍGUOS do mesmo SKU no mesmo nível.
+    // Se houver outro SKU ou vão no meio (ex: A=SKU1, B=SKU2, C=SKU1),
+    // cria etiquetas separadas sobre A e C para que nenhuma seta cruze ou sobreponha outro produto.
+    const sortedAnns = [...req.slotAnnotations].sort(
+      (a, b) => a.level - b.level || a.depth - b.depth
+    )
+    sortedAnns.forEach((ann) => {
       const posY = -depthLen / 2 + (ann.depth - 0.5) * slotStepY
       const railLz = levelSpacing * (ann.level - 1)
-      const posZ = ann.level === 1 ? 0.02 : railLz + railThick / 2
+      const posZ = singleBay ? singleBay.palletBaseZ : ann.level === 1 ? 0.02 : railLz + railThick / 2
       const topZ = posZ + baseH + loadH
       const pt = projectToCanvas(boxCenter.x, posY, topZ, camera, width, height)
-      const existing = bySku.get(ann.sku)
-      if (existing) {
-        existing.targets.push(pt)
+      const prev = skuGroups[skuGroups.length - 1]
+      if (
+        prev &&
+        prev.level === ann.level &&
+        prev.sku === ann.sku &&
+        prev.lastDepth === ann.depth - 1
+      ) {
+        prev.targets.push(pt)
+        prev.lastDepth = ann.depth
       } else {
-        const g: SkuGroup = { sku: ann.sku, color: ann.color, targets: [pt] }
-        bySku.set(ann.sku, g)
-        skuGroups.push(g)
+        skuGroups.push({
+          sku: ann.sku,
+          color: ann.color,
+          level: ann.level,
+          lastDepth: ann.depth,
+          targets: [pt],
+        })
       }
     })
   } else if (
@@ -541,17 +986,32 @@ function renderAnnotationOverlay(
   ) {
     const lvl = req.highlightLevel
     const railLz = levelSpacing * (lvl - 1)
-    const posZ = lvl === 1 ? 0.02 : railLz + railThick / 2
+    const posZ = singleBay ? singleBay.palletBaseZ : lvl === 1 ? 0.02 : railLz + railThick / 2
     const targetZ = req.isEmptySlice ? posZ + loadH * 0.35 : posZ + baseH + loadH
-    const targets = req.highlightDepths.map((d) => {
+    const sortedDepths = [...req.highlightDepths].sort((a, b) => a - b)
+    let runTargets: Array<{ x: number; y: number }> = []
+    let prevD: number | null = null
+    sortedDepths.forEach((d) => {
       const posY = -depthLen / 2 + (d - 0.5) * slotStepY
-      return projectToCanvas(boxCenter.x, posY, targetZ, camera, width, height)
+      const pt = projectToCanvas(boxCenter.x, posY, targetZ, camera, width, height)
+      if (prevD != null && d !== prevD + 1 && runTargets.length > 0) {
+        skuGroups.push({
+          sku: req.highlightSkuLabel!,
+          color: req.isEmptySlice ? "#0284c7" : req.highlightColor || "#f59e0b",
+          targets: runTargets,
+        })
+        runTargets = []
+      }
+      runTargets.push(pt)
+      prevD = d
     })
-    skuGroups.push({
-      sku: req.highlightSkuLabel,
-      color: req.isEmptySlice ? "#0284c7" : req.highlightColor || "#f59e0b",
-      targets,
-    })
+    if (runTargets.length > 0) {
+      skuGroups.push({
+        sku: req.highlightSkuLabel,
+        color: req.isEmptySlice ? "#0284c7" : req.highlightColor || "#f59e0b",
+        targets: runTargets,
+      })
+    }
   } else if (req.highlightSkuLabel && req.slotColors) {
     const targets: Array<{ x: number; y: number }> = []
     Object.keys(req.slotColors).forEach((k) => {
@@ -560,7 +1020,7 @@ function renderAnnotationOverlay(
       const d = Number(dStr)
       const posY = -depthLen / 2 + (d - 0.5) * slotStepY
       const railLz = levelSpacing * (l - 1)
-      const posZ = l === 1 ? 0.02 : railLz + railThick / 2
+      const posZ = singleBay ? singleBay.palletBaseZ : l === 1 ? 0.02 : railLz + railThick / 2
       targets.push(projectToCanvas(boxCenter.x, posY, posZ + baseH + loadH, camera, width, height))
     })
     if (targets.length > 0) {
@@ -581,56 +1041,279 @@ function renderAnnotationOverlay(
     })
 
     const count = skuGroups.length
-    const skuFontSize =
-      count > 2 ? (isMini ? 17 : 16) : count === 2 ? (isMini ? 18 : 17) : isMini ? 20 : 18
-    const usableLeft = isMini ? 36 : 40
-    const usableRight = width - (isMini ? 58 : 60)
-    const span = Math.max(40, usableRight - usableLeft)
+    const skuFontSize = singleBay
+      ? count >= 4
+        ? isMini
+          ? 19
+          : 17
+        : count > 2
+        ? isMini
+          ? 21
+          : 18
+        : isMini
+        ? 24
+        : 21
+      : count >= 4
+      ? isMini
+        ? 18
+        : 16
+      : count > 2
+      ? isMini
+        ? 20
+        : 18
+      : count === 2
+      ? isMini
+        ? 22
+        : 19
+      : isMini
+      ? 24
+      : 21
 
-    skuGroups.forEach((grp, idx) => {
-      const avgTargetX = grp.targets.reduce((s, p) => s + p.x, 0) / grp.targets.length
-      const slotCenterX =
-        count === 1
-          ? Math.max(usableLeft + 24, Math.min(usableRight - 24, avgTargetX))
-          : usableLeft + ((idx + 0.5) / count) * span
+    const tagPadX = isMini ? 7 : 7
+    const tagPadY = isMini ? 3 : 3
+    const usableLeft = isMini ? 14 : 18
+    const topRightObstructionX = levelTagBoxes
+      .filter((b) => b.y < (isMini ? 92 : 86))
+      .reduce((minX, b) => Math.min(minX, b.x - 10), width - (isMini ? 14 : 18))
+    const usableRight = Math.max(usableLeft + 140, topRightObstructionX)
 
-      const minTargetY = Math.min(...grp.targets.map((t) => t.y))
-      const topTagY =
-        count === 1
-          ? Math.max(14, Math.min(height * 0.42, minTargetY - (isMini ? 22 : 26)))
-          : count > 2 && idx % 2 === 1
-          ? 34
-          : 14
+    interface MeasuredGroup {
+      grp: SkuGroup
+      shortSku: string
+      w: number
+      h: number
+      avgTargetX: number
+      minTargetX: number
+      maxTargetX: number
+      minTargetY: number
+    }
 
+    const measured: MeasuredGroup[] = skuGroups.map((grp) => {
       const shortSku =
-        count > 2 && grp.sku.length > 8 ? grp.sku.slice(0, 7) + "…" : grp.sku
+        count > 2 && grp.sku.length > 9 ? grp.sku.slice(0, 8) + "…" : grp.sku
+      const dims = measureRoundedTag(ctx, shortSku, {
+        fontSize: skuFontSize,
+        fontWeight: "700",
+        fontFamily,
+        padX: tagPadX,
+        padY: tagPadY,
+        dotColor: grp.color,
+      })
+      return {
+        grp,
+        shortSku,
+        w: dims.w,
+        h: dims.h,
+        avgTargetX: grp.targets.reduce((s, p) => s + p.x, 0) / grp.targets.length,
+        minTargetX: Math.min(...grp.targets.map((t) => t.x)),
+        maxTargetX: Math.max(...grp.targets.map((t) => t.x)),
+        minTargetY: Math.min(...grp.targets.map((t) => t.y)),
+      }
+    })
 
-      const tagBox = drawRoundedTag(ctx, slotCenterX, topTagY, shortSku, {
+    const relaxRowX = (
+      items: Array<{ desiredX: number; w: number }>,
+      leftBound: number,
+      rightBound: number,
+      minGap: number
+    ): { xs: number[]; maxDrift: number; hasOverlap: boolean } => {
+      if (items.length === 0) return { xs: [], maxDrift: 0, hasOverlap: false }
+      const xs = items.map((it) =>
+        Math.max(leftBound + it.w / 2, Math.min(rightBound - it.w / 2, it.desiredX))
+      )
+      for (let i = 1; i < items.length; i++) {
+        const minAllowed = xs[i - 1] + items[i - 1].w / 2 + minGap + items[i].w / 2
+        if (xs[i] < minAllowed) xs[i] = minAllowed
+      }
+      const last = items.length - 1
+      if (xs[last] + items[last].w / 2 > rightBound) {
+        xs[last] = rightBound - items[last].w / 2
+        for (let i = last - 1; i >= 0; i--) {
+          const maxAllowed = xs[i + 1] - items[i + 1].w / 2 - minGap - items[i].w / 2
+          if (xs[i] > maxAllowed) xs[i] = maxAllowed
+        }
+      }
+      if (xs[0] - items[0].w / 2 < leftBound) {
+        xs[0] = leftBound + items[0].w / 2
+        for (let i = 1; i < items.length; i++) {
+          const minAllowed = xs[i - 1] + items[i - 1].w / 2 + minGap + items[i].w / 2
+          if (xs[i] < minAllowed) xs[i] = minAllowed
+        }
+      }
+
+      let hasOverlap = false
+      for (let i = 1; i < items.length; i++) {
+        if (xs[i] - items[i].w / 2 < xs[i - 1] + items[i - 1].w / 2 + 2) {
+          hasOverlap = true
+          break
+        }
+      }
+      if (xs[last] + items[last].w / 2 > rightBound + 1) hasOverlap = true
+
+      const maxDrift = items.reduce(
+        (m, it, i) => Math.max(m, Math.abs(xs[i] - it.desiredX)),
+        0
+      )
+      return { xs, maxDrift, hasOverlap }
+    }
+
+    const maxTagH = Math.max(...measured.map((m) => m.h))
+    const globalMinTargetY = Math.min(...measured.map((m) => m.minTargetY))
+    const minGap = isMini ? 10 : 12
+
+    const singleRowAttempt = relaxRowX(
+      measured.map((m) => ({ desiredX: m.avgTargetX, w: m.w })),
+      usableLeft,
+      usableRight,
+      minGap
+    )
+
+    const canUseSingleRow =
+      count === 1 ||
+      (!singleRowAttempt.hasOverlap &&
+        singleRowAttempt.maxDrift <= (singleBay ? 52 : 62))
+
+    interface PlacedTag {
+      item: MeasuredGroup
+      cx: number
+      cy: number
+      box: { x: number; y: number; w: number; h: number }
+    }
+    const placedTags: PlacedTag[] = []
+
+    if (canUseSingleRow) {
+      measured.forEach((m, idx) => {
+        let cx = singleRowAttempt.xs[idx]
+        let cy =
+          count === 1
+            ? Math.max(
+                m.h / 2 + 6,
+                Math.min(height * 0.42, m.minTargetY - (isMini ? 44 : 40))
+              )
+            : Math.max(
+                m.h / 2 + 6,
+                Math.min(singleBay ? 48 : 34, globalMinTargetY - (isMini ? 42 : 38))
+              )
+
+        // Para níveis superiores (ex: N4) no modo Raio-X completo, desloca a etiqueta para a margem livre lateral
+        if (!singleBay && count === 1 && m.minTargetY < (isMini ? 70 : 66)) {
+          cy = Math.max(m.h / 2 + 6, 20)
+          if (m.minTargetX > usableLeft + m.w + 26) {
+            cx = Math.max(usableLeft + m.w / 2, m.minTargetX - m.w / 2 - 28)
+          } else {
+            cx = Math.min(usableRight - m.w / 2, m.maxTargetX + m.w / 2 + 28)
+          }
+        }
+
+        placedTags.push({
+          item: m,
+          cx,
+          cy,
+          box: { x: cx - m.w / 2, y: cy - m.h / 2, w: m.w, h: m.h },
+        })
+      })
+    } else {
+      // Layout escalonado em 2 linhas horizontais independentes para nunca sobrepor nem afastar dos alvos
+      const evenIndices = measured.map((_, i) => i).filter((i) => i % 2 === 0)
+      const oddIndices = measured.map((_, i) => i).filter((i) => i % 2 === 1)
+
+      const row0Relax = relaxRowX(
+        evenIndices.map((i) => ({ desiredX: measured[i].avgTargetX, w: measured[i].w })),
+        usableLeft,
+        usableRight,
+        minGap
+      )
+      const row1Relax = relaxRowX(
+        oddIndices.map((i) => ({ desiredX: measured[i].avgTargetX, w: measured[i].w })),
+        usableLeft,
+        usableRight,
+        minGap
+      )
+
+      const row0Y = Math.max(maxTagH / 2 + 5, 18)
+      const row1DesiredY = row0Y + maxTagH + 8
+      const row1MaxY = Math.max(row1DesiredY, globalMinTargetY - maxTagH / 2 - 22)
+      const row1Y = Math.min(row1DesiredY, row1MaxY)
+
+      evenIndices.forEach((origIdx, k) => {
+        const m = measured[origIdx]
+        const cx = row0Relax.xs[k]
+        placedTags[origIdx] = {
+          item: m,
+          cx,
+          cy: row0Y,
+          box: { x: cx - m.w / 2, y: row0Y - m.h / 2, w: m.w, h: m.h },
+        }
+      })
+      oddIndices.forEach((origIdx, k) => {
+        const m = measured[origIdx]
+        const cx = row1Relax.xs[k]
+        placedTags[origIdx] = {
+          item: m,
+          cx,
+          cy: row1Y,
+          box: { x: cx - m.w / 2, y: row1Y - m.h / 2, w: m.w, h: m.h },
+        }
+      })
+    }
+
+    // 1) Desenha todas as setas primeiro, saindo da borda mais próxima da etiqueta,
+    //    para nenhuma linha cortar o texto de etiquetas vizinhas
+    placedTags.forEach((pt) => {
+      const { item, cx, box: tagBox } = pt
+      const { grp } = item
+      grp.targets.forEach((t) => {
+        const isBelowBadge = t.y >= tagBox.y + tagBox.h + 10
+        let startX: number
+        let startY: number
+        if (isBelowBadge) {
+          const inset = Math.min(tagBox.w * 0.28, 14)
+          startX = Math.max(
+            tagBox.x + inset,
+            Math.min(tagBox.x + tagBox.w - inset, t.x)
+          )
+          startY = tagBox.y + tagBox.h + 1
+        } else {
+          const isRightSideTarget = t.x > cx
+          startX = isRightSideTarget ? tagBox.x + tagBox.w - 2 : tagBox.x + 2
+          startY = tagBox.y + tagBox.h * 0.56
+        }
+        const tipY = isBelowBadge ? Math.max(startY + 8, t.y - 2) : t.y - 2
+
+        drawMiniArrow(
+          ctx,
+          startX,
+          startY,
+          t.x,
+          tipY,
+          grp.color,
+          lineW * 1.18,
+          headL * 1.18,
+          Boolean(req.isEmptySlice),
+          {
+            halo: true,
+            originDotRadius: isMini ? 4.4 : 4.0,
+            originDotColor: grp.color,
+          }
+        )
+      })
+    })
+
+    // 2) Desenha todas as etiquetas de SKU por cima, nítidas e sem sobreposição
+    placedTags.forEach((pt) => {
+      const { item, cx, cy } = pt
+      drawRoundedTag(ctx, cx, cy, item.shortSku, {
         fontSize: skuFontSize,
         fontWeight: "700",
         fontFamily,
         textColor: "#0f172a",
         bgColor: "#ffffff",
-        borderColor: grp.color,
-        borderWidth: isMini ? 1.8 : 1.8,
-        padX: isMini ? 5 : 6,
-        padY: isMini ? 2 : 2.5,
+        borderColor: item.grp.color,
+        borderWidth: 2.4,
+        padX: tagPadX,
+        padY: tagPadY,
         radius: 4,
-        dotColor: grp.color,
-      })
-
-      grp.targets.forEach((t) => {
-        drawMiniArrow(
-          ctx,
-          slotCenterX,
-          tagBox.y + tagBox.h + 1,
-          t.x,
-          Math.max(tagBox.y + tagBox.h + 5, t.y - 3),
-          grp.color,
-          lineW,
-          headL,
-          Boolean(req.isEmptySlice)
-        )
+        dotColor: item.grp.color,
       })
     })
   }
@@ -646,6 +1329,7 @@ export async function renderDriveInSide3DSnapshots(
   options?: {
     width?: number
     height?: number
+    isMini?: boolean
     signal?: AbortSignal
   }
 ): Promise<Record<string, string>> {
@@ -844,8 +1528,12 @@ export async function renderDriveInSide3DSnapshots(
           req.slotColors != null
         const sliceDisposables: Array<{ dispose: () => void }> = []
         const tempOutlines: Array<{ parent: THREE.Object3D; obj: THREE.LineSegments }> = []
+        let activeBayGroup: THREE.Group | null = null
+        let activeBox: THREE.Box3 = box
+        let singleBayOverlayInfo: SingleBayOverlayInfo | undefined
 
         if (!hasSliceFilter) {
+          structureGroup.visible = true
           // Modo completo: restaura materiais originais do Drive-In com espaço para setas de eixo
           scene.background = new THREE.Color("#f8fafc")
           floorMat.opacity = 1
@@ -855,23 +1543,64 @@ export async function renderDriveInSide3DSnapshots(
           entryStripeMat.transparent = false
 
           allChannelMeshes.forEach((m) => {
+            m.visible = true
             m.material = m.userData.__origMaterial
             m.castShadow = Boolean(m.userData.__origCastShadow)
             m.renderOrder = Number(m.userData.__origRenderOrder) || 0
           })
 
-          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.14)
+          const fit = computeTightCameraFit(box, defaultViewDir, camera, aspect, 1.1)
+          camera.position.copy(fit.position)
+          camera.lookAt(fit.target)
+          camera.updateMatrixWorld()
+        } else if (req.hideInactiveElements && req.highlightLevel != null) {
+          // Modo Só Nível (Limpo): renderiza exclusivamente uma baia compacta de 1 único nível
+          // (estrutura curta de 1 nível + paletes ativos, sem os demais níveis/transparências)
+          structureGroup.visible = false
+          scene.background = new THREE.Color("#ffffff")
+          floorMat.color.set("#e2e8f0")
+          floorMat.transparent = false
+          floorMat.opacity = 1
+          entryStripeMat.transparent = false
+          entryStripeMat.opacity = 1
+
+          const levelsNom = Math.max(1, req.levelsCount || Number(req.object.props?.levels) || 4)
+          const depthsNom = Math.max(1, req.depthsCount || Number(req.object.props?.depth) || 4)
+          const laneWidthNom = Math.max(0.9, boxSize.x - 0.08)
+          const nomLoadH = Math.min(1.4, (spatial.dimensions.height / levelsNom) * 0.75)
+
+          const isDriveThrough = spatial.type.toLowerCase() === "drive_through"
+          const built = buildSingleLevelBayGroup(
+            laneWidthNom,
+            spatial.dimensions.depth,
+            depthsNom,
+            req.highlightLevel,
+            nomLoadH,
+            isDriveThrough,
+            req,
+            sliceDisposables
+          )
+          activeBayGroup = built.group
+          activeBox = built.bayBox
+          singleBayOverlayInfo = built.overlayInfo
+          rootStage.add(activeBayGroup)
+
+          const fit = computeTightCameraFit(activeBox, levelViewDir, camera, aspect, 1.28)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
         } else {
-          // Modo Por Nível / Código: estrutura, outros níveis e outros códigos quase transparentes, mas Chão e Entrada sempre explícitos
+          structureGroup.visible = true
+          // Modo Por Nível / Código:
+          // - Padrão: outros níveis/códigos em transparência fraca (efeito raio-X)
+          // - hideInactiveElements: oculta totalmente paletes/trilhos inativos, mantendo estrutura limpa p/ visualização
+          const isolateClean = Boolean(req.hideInactiveElements)
           scene.background = new THREE.Color("#ffffff")
-          floorMat.color.set("#cbd5e1")
-          floorMat.transparent = true
-          floorMat.opacity = req.highlightLevel === 1 ? 0.92 : 0.78
-          entryStripeMat.transparent = true
-          entryStripeMat.opacity = 0.95
+          floorMat.color.set(isolateClean ? "#e2e8f0" : "#cbd5e1")
+          floorMat.transparent = !isolateClean
+          floorMat.opacity = isolateClean ? 1 : req.highlightLevel === 1 ? 0.92 : 0.78
+          entryStripeMat.transparent = !isolateClean
+          entryStripeMat.opacity = isolateClean ? 1 : 0.95
 
           const ghostStructMat = new THREE.MeshBasicMaterial({
             color: new THREE.Color("#94a3b8"),
@@ -879,12 +1608,28 @@ export async function renderDriveInSide3DSnapshots(
             opacity: 0.14,
             depthWrite: false,
           })
-          const activeRailMat = new THREE.MeshBasicMaterial({
-            color: new THREE.Color("#475569"),
-            transparent: true,
-            opacity: 0.38,
-            depthWrite: false,
+          const cleanFrameMat = new THREE.MeshStandardMaterial({
+            color: new THREE.Color("#cbd5e1"),
+            roughness: 0.68,
+            metalness: 0.14,
           })
+          const cleanFrameEdgeMat = new THREE.LineBasicMaterial({
+            color: new THREE.Color("#64748b"),
+            transparent: true,
+            opacity: 0.45,
+          })
+          const activeRailMat = isolateClean
+            ? new THREE.MeshStandardMaterial({
+                color: new THREE.Color("#334155"),
+                roughness: 0.45,
+                metalness: 0.25,
+              })
+            : new THREE.MeshBasicMaterial({
+                color: new THREE.Color("#475569"),
+                transparent: true,
+                opacity: 0.38,
+                depthWrite: false,
+              })
           const ghostPalletMat = new THREE.MeshBasicMaterial({
             color: new THREE.Color("#cbd5e1"),
             transparent: true,
@@ -899,7 +1644,7 @@ export async function renderDriveInSide3DSnapshots(
           const activeArrowMat = new THREE.MeshBasicMaterial({
             color: new THREE.Color("#0284c7"),
             transparent: true,
-            opacity: 0.9,
+            opacity: 0.95,
             depthWrite: false,
           })
           const activeDeckMat = new THREE.MeshStandardMaterial({
@@ -910,11 +1655,13 @@ export async function renderDriveInSide3DSnapshots(
           const activeEdgeMat = new THREE.LineBasicMaterial({
             color: new THREE.Color("#0f172a"),
             transparent: true,
-            opacity: 0.55,
+            opacity: 0.6,
           })
 
           sliceDisposables.push(
             ghostStructMat,
+            cleanFrameMat,
+            cleanFrameEdgeMat,
             activeRailMat,
             ghostPalletMat,
             ghostPalletEdgeMat,
@@ -949,6 +1696,7 @@ export async function renderDriveInSide3DSnapshots(
               const isActive = levelMatch && depthMatch && slotMatch && !req.isEmptySlice
 
               if (isActive) {
+                m.visible = true
                 if (ud.isPalletDeck) {
                   m.material = activeDeckMat
                 } else {
@@ -963,7 +1711,10 @@ export async function renderDriveInSide3DSnapshots(
                 }
                 m.castShadow = false
                 m.renderOrder = 3
+              } else if (isolateClean) {
+                m.visible = false
               } else {
+                m.visible = true
                 m.material = ghostPalletMat
                 if (ud.isPalletLoad) {
                   const edgesGeo = new THREE.EdgesGeometry(m.geometry)
@@ -975,23 +1726,50 @@ export async function renderDriveInSide3DSnapshots(
                 m.castShadow = false
                 m.renderOrder = 1
               }
-            } else if (ud.isRail && req.highlightLevel != null && Number(ud.level) === req.highlightLevel) {
-              m.material = activeRailMat
-              m.castShadow = false
-              m.renderOrder = 1
+            } else if (ud.isRail) {
+              const isActiveRail = req.highlightLevel != null && Number(ud.level) === req.highlightLevel
+              if (isActiveRail) {
+                m.visible = true
+                m.material = activeRailMat
+                m.castShadow = false
+                m.renderOrder = 2
+              } else if (isolateClean) {
+                m.visible = false
+              } else {
+                m.visible = true
+                m.material = ghostStructMat
+                m.castShadow = false
+                m.renderOrder = 0
+              }
             } else if (ud.isEntryArrow) {
+              m.visible = true
               m.material = activeArrowMat
               m.castShadow = false
               m.renderOrder = 1
+            } else if (isolateClean) {
+              if (m.geometry instanceof THREE.PlaneGeometry) {
+                m.visible = false
+              } else {
+                m.visible = true
+                m.material = cleanFrameMat
+                const edgesGeo = new THREE.EdgesGeometry(m.geometry)
+                const outline = new THREE.LineSegments(edgesGeo, cleanFrameEdgeMat)
+                m.add(outline)
+                tempOutlines.push({ parent: m, obj: outline })
+                sliceDisposables.push(edgesGeo)
+                m.castShadow = false
+                m.renderOrder = 1
+              }
             } else {
+              m.visible = true
               m.material = ghostStructMat
               m.castShadow = false
               m.renderOrder = 0
             }
           })
 
-          // Enquadramento perspectivo justo mantendo margem exata para mini setas e etiqueta ENTRADA à direita
-          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.22)
+          // Enquadramento perspectivo justo ampliando a representação 3D com margem limpa para setas e etiquetas
+          const fit = computeTightCameraFit(box, levelViewDir, camera, aspect, 1.14)
           camera.position.copy(fit.position)
           camera.lookAt(fit.target)
           camera.updateMatrixWorld()
@@ -1008,15 +1786,23 @@ export async function renderDriveInSide3DSnapshots(
             height,
             camera,
             req,
-            box,
+            activeBox,
             spatial.dimensions.depth,
             spatial.dimensions.height,
-            width <= 540
+            options?.isMini ?? width <= 640,
+            singleBayOverlayInfo
           )
           results[req.key] = compositeCanvas.toDataURL("image/png")
         } else {
           results[req.key] = renderer.domElement.toDataURL("image/png")
         }
+
+        if (activeBayGroup) {
+          rootStage.remove(activeBayGroup)
+          disposeGroupGeometries(activeBayGroup)
+          activeBayGroup = null
+        }
+        structureGroup.visible = true
 
         // Remove contornos e descarta materiais temporários deste slice
         tempOutlines.forEach(({ parent, obj }) => {
