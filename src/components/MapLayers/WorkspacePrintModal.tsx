@@ -1735,7 +1735,7 @@ function WorkspacePrintModalInner({
                                 compactLayout ? "text-[10.5px]" : "text-[13.5px]"
                               )}
                             >
-                              N{lvlLabel}
+                              {lvlLabel}
                             </span>
                             {lvl === 1 && (
                               <span
