@@ -40,6 +40,11 @@ interface MapPropertiesPanelProps {
   onSaveAsModelDefault?: (modelType: string, dims: PhysicalDimensions) => void
   onOpenResourceEngine?: () => void
   workspaceId?: string
+  onCommitObjectAndSave?: (
+    objectId: string,
+    updater: (currentObj: MapObject) => MapObject
+  ) => Promise<{ success: boolean; error?: string }>
+  flushDriveDraftRef?: React.MutableRefObject<(() => Promise<boolean>) | null>
 }
 
 // ── Card de Classificação e Atributos da Área ─────────────────
@@ -437,6 +442,8 @@ export default function MapPropertiesPanel({
   onSaveAsModelDefault,
   onOpenResourceEngine,
   workspaceId,
+  onCommitObjectAndSave,
+  flushDriveDraftRef,
 }: MapPropertiesPanelProps) {
   const isCompartment = selectedObject?.type === "compartment"
   const isDrive = Boolean(
@@ -450,13 +457,17 @@ export default function MapPropertiesPanel({
   const [activeTab, setActiveTab] = useState<"visual" | "operational">(
     isDrive || isCompartment ? "operational" : "visual"
   )
+  const [isDriveDirty, setIsDriveDirty] = useState(false)
+  const [prevObjId, setPrevObjId] = useState<string | undefined>(selectedObject?.id)
 
-  // Quando seleciona um Drive-In ou estrutura de armazenagem, abre direto na aba de Estrutura & Canais
-  React.useEffect(() => {
+  // Quando seleciona um Drive-In ou estrutura de armazenagem diferente, reseta estado sujo e abre Estrutura & Canais
+  if (selectedObject?.id !== prevObjId) {
+    setPrevObjId(selectedObject?.id)
+    if (isDriveDirty) setIsDriveDirty(false)
     if (isDrive || isCompartment) {
       setActiveTab("operational")
     }
-  }, [selectedObject?.id, isDrive, isCompartment])
+  }
 
   if (!selectedObject) {
     return (
@@ -522,13 +533,19 @@ export default function MapPropertiesPanel({
           </button>
           <button
             onClick={() => setActiveTab("operational")}
-            className={`flex-1 py-1.5 text-xs font-semibold rounded-t-lg transition-colors border-b-2 text-center ${
+            className={`flex-1 py-1.5 text-xs font-semibold rounded-t-lg transition-colors border-b-2 text-center inline-flex items-center justify-center gap-1.5 ${
               activeTab === "operational"
                 ? "border-amber-500 text-amber-400 bg-slate-900"
                 : "border-transparent text-slate-500 hover:text-slate-300"
             }`}
           >
-            🏗️ Estrutura & Restrições
+            <span>🏗️ Estrutura & Restrições</span>
+            {isDriveDirty && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"
+                title="Alterações não salvas"
+              />
+            )}
           </button>
         </div>
       )}
@@ -547,34 +564,49 @@ export default function MapPropertiesPanel({
               onOpenResourceEngine={onOpenResourceEngine}
             />
           </>
-        ) : activeTab === "operational" ? (
-          <>
-            {isCompartment ? (
-              <CompartmentOperationalCard
-                selectedObject={selectedObject}
-                onUpdateObject={onUpdateObject}
-                onUpdateProp={onUpdateProp}
-                allObjects={allObjects}
-                workspaceId={workspaceId}
-              />
-            ) : (
-              <DriveOperationalCard
-                selectedObject={selectedObject}
-                selectedChannelId={selectedChannelId}
-                onUpdateObject={onUpdateObject}
-                onUpdateProp={onUpdateProp}
-                levelsConfig={levelsConfig}
-                depthConfig={depthConfig}
-                allObjects={allObjects}
-                workspaceId={workspaceId}
-              />
-            )}
-            <LinkedResourcesSection
-              selectedObject={selectedObject}
-              onOpenResourceEngine={onOpenResourceEngine}
-            />
-          </>
         ) : (
+          <>
+            {/* Drive-In: permanece montado enquanto o mesmo objeto estiver selecionado para não perder edições não salvas ao trocar de aba */}
+            {!isCompartment && isDrive && (
+              <div className={activeTab === "operational" ? "space-y-4" : "hidden"}>
+                <DriveOperationalCard
+                  key={selectedObject.id}
+                  selectedObject={selectedObject}
+                  selectedChannelId={selectedChannelId}
+                  onUpdateObject={onUpdateObject}
+                  onUpdateProp={onUpdateProp}
+                  levelsConfig={levelsConfig}
+                  depthConfig={depthConfig}
+                  allObjects={allObjects}
+                  workspaceId={workspaceId}
+                  onCommitAndSave={onCommitObjectAndSave}
+                  flushDraftRef={flushDriveDraftRef}
+                  onDirtyChange={setIsDriveDirty}
+                />
+                <LinkedResourcesSection
+                  selectedObject={selectedObject}
+                  onOpenResourceEngine={onOpenResourceEngine}
+                />
+              </div>
+            )}
+
+            {isCompartment && activeTab === "operational" && (
+              <>
+                <CompartmentOperationalCard
+                  selectedObject={selectedObject}
+                  onUpdateObject={onUpdateObject}
+                  onUpdateProp={onUpdateProp}
+                  allObjects={allObjects}
+                  workspaceId={workspaceId}
+                />
+                <LinkedResourcesSection
+                  selectedObject={selectedObject}
+                  onOpenResourceEngine={onOpenResourceEngine}
+                />
+              </>
+            )}
+
+            {activeTab === "visual" && (
           <>
             {/* Atalho se for Drive-In ou Compartimento e estiver na aba de geometria */}
             {(isDrive || isCompartment) && (
@@ -834,6 +866,8 @@ export default function MapPropertiesPanel({
                   onUpdateProp={onUpdateProp}
                 />
               </div>
+            )}
+              </>
             )}
           </>
         )}

@@ -9,7 +9,8 @@
 
 "use client"
 
-import React, { useMemo, useState, useEffect } from "react"
+import React, { useMemo, useState, useEffect, useCallback, useRef } from "react"
+import { Save, CheckCircle2, AlertCircle, RotateCcw, Loader2 } from "lucide-react"
 import type { MapObject } from "../MapLibrary/types"
 import type { DimensionConfig, StorageChannel } from "../MapLibrary/dimensionsTypes"
 import { DEFAULT_G300_LEVELS_CONFIG, DEFAULT_G300_DEPTH_CONFIG } from "../MapLibrary/dimensionManager"
@@ -26,6 +27,29 @@ import {
   parsePositionKeyParts,
 } from "@/lib/driveOccupancy"
 
+interface DriveDraftState {
+  label: string
+  parentId: string | undefined
+  width: number
+  height: number
+  props: Record<string, unknown>
+}
+
+function buildDriveDraft(obj: MapObject): DriveDraftState {
+  const rawProps: Record<string, unknown> = { ...(obj.props || {}) }
+  const derivedChannels = ensureDriveChannels({ ...obj, props: rawProps })
+  if (!Array.isArray(rawProps.channels) || rawProps.channels.length !== derivedChannels.length) {
+    rawProps.channels = derivedChannels
+  }
+  return {
+    label: String(obj.label || ""),
+    parentId: obj.parentId,
+    width: obj.width,
+    height: obj.height,
+    props: rawProps,
+  }
+}
+
 interface DriveOperationalCardProps {
   selectedObject: MapObject
   selectedChannelId?: string | null
@@ -35,20 +59,101 @@ interface DriveOperationalCardProps {
   depthConfig?: DimensionConfig
   allObjects?: MapObject[]
   workspaceId?: string
+  onCommitAndSave?: (
+    objectId: string,
+    updater: (currentObj: MapObject) => MapObject
+  ) => Promise<{ success: boolean; error?: string }>
+  flushDraftRef?: React.MutableRefObject<(() => Promise<boolean>) | null>
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 export default function DriveOperationalCard({
   selectedObject,
   selectedChannelId,
   onUpdateObject,
-  onUpdateProp,
+  onUpdateProp: _onUpdateProp,
   levelsConfig = DEFAULT_G300_LEVELS_CONFIG,
   depthConfig = DEFAULT_G300_DEPTH_CONFIG,
   allObjects = [],
   workspaceId,
+  onCommitAndSave,
+  flushDraftRef,
+  onDirtyChange,
 }: DriveOperationalCardProps) {
-  const props = selectedObject.props || {}
-  const code = String(props.code || selectedObject.label || selectedObject.id.slice(0, 8))
+  void _onUpdateProp
+
+  // ── Rascunho local: evita auto-save a cada tecla e garante save explícito ──
+  const [draft, setDraft] = useState<DriveDraftState>(() => buildDriveDraft(selectedObject))
+  const [syncedSource, setSyncedSource] = useState<MapObject>(selectedObject)
+  const [isDirty, setIsDirty] = useState(false)
+  const [saveState, setSaveState] = useState<{
+    status: "idle" | "saving" | "saved" | "error"
+    message?: string
+    savedAt?: string
+  }>({ status: "idle" })
+
+  if (selectedObject !== syncedSource) {
+    setSyncedSource(selectedObject)
+    if (!isDirty) {
+      setDraft(buildDriveDraft(selectedObject))
+    }
+  }
+
+  const draftAsObject: MapObject = useMemo(
+    () => ({
+      ...selectedObject,
+      label: draft.label,
+      parentId: draft.parentId,
+      width: draft.width,
+      height: draft.height,
+      props: draft.props,
+    }),
+    [selectedObject, draft]
+  )
+
+  const markDirty = useCallback(() => {
+    setIsDirty(true)
+    onDirtyChange?.(true)
+    setSaveState((prev) => (prev.status !== "idle" ? { status: "idle" } : prev))
+  }, [onDirtyChange])
+
+  const updateDraftObject = useCallback(
+    (partial: Partial<DriveDraftState>) => {
+      setDraft((prev) => ({
+        ...prev,
+        ...partial,
+        props: partial.props ? { ...prev.props, ...partial.props } : prev.props,
+      }))
+      markDirty()
+    },
+    [markDirty]
+  )
+
+  const updateDraftProp = useCallback(
+    (key: string, value: unknown) => {
+      setDraft((prev) => ({
+        ...prev,
+        props: { ...prev.props, [key]: value },
+      }))
+      markDirty()
+    },
+    [markDirty]
+  )
+
+  const updateDraftPropsBatch = useCallback(
+    (propsPatch: Record<string, unknown>, objectPatch?: Partial<Omit<DriveDraftState, "props">>) => {
+      setDraft((prev) => ({
+        ...prev,
+        ...(objectPatch || {}),
+        props: { ...prev.props, ...propsPatch },
+      }))
+      markDirty()
+    },
+    [markDirty]
+  )
+
+  const props = draft.props
+  const code = String(props.code || draft.label || selectedObject.id.slice(0, 8))
   const chao = String(props.chao || "001")
   const bloco = String(props.bloco || "1")
   const lado = String(props.lado || "PAR")
@@ -85,30 +190,29 @@ export default function DriveOperationalCard({
 
   const handleSelectStreet = (stId: string) => {
     if (!stId) {
-      onUpdateProp("streetId", undefined)
-      onUpdateProp("streetName", undefined)
+      updateDraftPropsBatch({ streetId: undefined, streetName: undefined })
       return
     }
     const found = streetOptions.find((s) => s.id === stId)
     if (found) {
-      onUpdateProp("streetId", found.id)
-      onUpdateProp("streetName", found.label || found.id)
-      // Se a rua tiver pai (ex: bloco), sugere vínculo
-      if (found.parentId && !selectedObject.parentId) {
-        onUpdateObject({ parentId: found.parentId })
-      }
+      updateDraftPropsBatch(
+        { streetId: found.id, streetName: found.label || found.id },
+        found.parentId && !draft.parentId ? { parentId: found.parentId } : undefined
+      )
     }
   }
 
   const handleSelectBlock = (bId: string) => {
     if (!bId) {
-      onUpdateProp("blocoId", undefined)
+      updateDraftProp("blocoId", undefined)
       return
     }
     const found = blockOptions.find((b) => b.id === bId)
     if (found) {
-      onUpdateProp("blocoId", found.id)
-      onUpdateProp("bloco", found.label || found.id)
+      updateDraftPropsBatch({
+        blocoId: found.id,
+        bloco: found.label || found.id,
+      })
     }
   }
 
@@ -122,6 +226,7 @@ export default function DriveOperationalCard({
   const palletModelId = String(props.palletModel || "pbr1")
   const selectedPallet =
     STANDARD_PALLET_MODELS.find((m) => m.id === palletModelId) || STANDARD_PALLET_MODELS[0]
+  void selectedPallet
 
   // Limites Físicos & Parâmetros Estruturais
   const maxLoadKgPerPosition = Number(props.maxLoadKgPerPosition || 1200)
@@ -177,17 +282,10 @@ export default function DriveOperationalCard({
     })
   }, [allLocalItems, selectedObject.id, workspaceId])
 
-  // Canais de Armazenagem do Drive-In
+  // Canais de Armazenagem do Drive-In (derivados do rascunho atual)
   const channels: StorageChannel[] = useMemo(() => {
-    return ensureDriveChannels(selectedObject)
-  }, [selectedObject])
-
-  // Garante sincronização bidirecional dos canais no objeto do mapa
-  useEffect(() => {
-    if (!props.channels || (Array.isArray(props.channels) && props.channels.length !== lanes)) {
-      onUpdateProp("channels", channels)
-    }
-  }, [lanes, channels, props.channels, onUpdateProp])
+    return ensureDriveChannels(draftAsObject)
+  }, [draftAsObject])
 
   const [prevSelectedChannelId, setPrevSelectedChannelId] = useState(selectedChannelId)
   const [expandedChannelId, setExpandedChannelId] = useState<string | null>(() => {
@@ -212,46 +310,61 @@ export default function DriveOperationalCard({
 
   const handleUpdateChannelProp = (channelId: string, partial: Partial<StorageChannel>) => {
     const updated = channels.map((c) => (c.id === channelId ? { ...c, ...partial } : c))
-    onUpdateProp("channels", updated)
+    updateDraftProp("channels", updated)
   }
 
   const handleUpdateChannelName = (channelId: string, newName: string) => {
     handleUpdateChannelProp(channelId, { name: newName })
   }
 
-  const syncChannelSystemMembership = (updatedChannels: StorageChannel[], nextDriveRef: string = stockSystemRef) => {
-    const activeSystemIds = new Set<string>()
-    const driveSys = findSystemByRef(nextDriveRef, systems)
-    if (driveSys) activeSystemIds.add(driveSys.id)
-    updatedChannels.forEach((ch) => {
-      const chSys = findSystemByRef(ch.stockSystemRef, systems)
-      if (chSys) activeSystemIds.add(chSys.id)
-    })
+  const syncChannelSystemMembership = useCallback(
+    (
+      updatedChannels: StorageChannel[],
+      nextDriveRef: string = stockSystemRef,
+      nextLabel: string = draft.label || selectedObject.id
+    ) => {
+      const activeSystemIds = new Set<string>()
+      const driveSys = findSystemByRef(nextDriveRef, systems)
+      if (driveSys) activeSystemIds.add(driveSys.id)
+      updatedChannels.forEach((ch) => {
+        const chSys = findSystemByRef(ch.stockSystemRef, systems)
+        if (chSys) activeSystemIds.add(chSys.id)
+      })
 
-    systems.forEach((s) => {
-      const isParticipant = s.participants?.some((p) => p.storageObjectId === selectedObject.id)
-      const shouldBeParticipant = activeSystemIds.has(s.id)
-      if (shouldBeParticipant && !isParticipant) {
-        linkStorageToSystem(s.id, {
-          storageObjectId: selectedObject.id,
-          storageObjectLabel: String(selectedObject.label || selectedObject.id),
-          storageType: selectedObject.type,
-          role: "armazenamento",
-          stockControlMode: isOpenSystem(s) ? "livre" : "vinculado_saldo",
-          permissions: {
-            allowInbound: true,
-            allowOutbound: true,
-            allowReturnToOrigin: true,
-          },
-          configuredAt: new Date().toISOString(),
-        })
-      } else if (!shouldBeParticipant && isParticipant) {
-        unlinkStorageFromSystem(s.id, selectedObject.id)
-      }
-    })
-  }
+      systems.forEach((s) => {
+        const isParticipant = s.participants?.some((p) => p.storageObjectId === selectedObject.id)
+        const shouldBeParticipant = activeSystemIds.has(s.id)
+        if (shouldBeParticipant && !isParticipant) {
+          linkStorageToSystem(s.id, {
+            storageObjectId: selectedObject.id,
+            storageObjectLabel: String(nextLabel || selectedObject.id),
+            storageType: selectedObject.type,
+            role: "armazenamento",
+            stockControlMode: isOpenSystem(s) ? "livre" : "vinculado_saldo",
+            permissions: {
+              allowInbound: true,
+              allowOutbound: true,
+              allowReturnToOrigin: true,
+            },
+            configuredAt: new Date().toISOString(),
+          })
+        } else if (!shouldBeParticipant && isParticipant) {
+          unlinkStorageFromSystem(s.id, selectedObject.id)
+        }
+      })
+    },
+    [
+      stockSystemRef,
+      draft.label,
+      selectedObject.id,
+      selectedObject.type,
+      systems,
+      linkStorageToSystem,
+      unlinkStorageFromSystem,
+    ]
+  )
 
-  // Aplica o modo de controle a todos os canais de uma vez
+  // Aplica o modo de controle a todos os canais no rascunho
   const handleApplyModeToAllChannels = (mode: "livre" | "vinculado_saldo", systemRef?: string) => {
     const resolvedRef = mode === "livre" ? "" : (systemRef ?? "")
     const updated = channels.map((c) => ({
@@ -259,43 +372,122 @@ export default function DriveOperationalCard({
       stockControlMode: mode,
       stockSystemRef: mode === "livre" ? "" : (systemRef ?? c.stockSystemRef ?? ""),
     }))
-    onUpdateProp("channels", updated)
-    onUpdateProp("stockControlMode", mode)
-    onUpdateProp("stockSystemRef", resolvedRef)
-
-    if (mode === "livre" || !resolvedRef) {
-      systems.forEach((s) => {
-        if (s.participants?.some((p) => p.storageObjectId === selectedObject.id)) {
-          unlinkStorageFromSystem(s.id, selectedObject.id)
-        }
-      })
-    } else {
-      const foundSys = findSystemByRef(resolvedRef, systems)
-      if (foundSys) {
-        linkStorageToSystem(foundSys.id, {
-          storageObjectId: selectedObject.id,
-          storageObjectLabel: String(selectedObject.label || selectedObject.id),
-          storageType: selectedObject.type,
-          role: "armazenamento",
-          stockControlMode: isOpenSystem(foundSys) ? "livre" : "vinculado_saldo",
-          permissions: {
-            allowInbound: true,
-            allowOutbound: true,
-            allowReturnToOrigin: true,
-          },
-          configuredAt: new Date().toISOString(),
-        })
-      }
-    }
+    updateDraftPropsBatch({
+      channels: updated,
+      stockControlMode: mode,
+      stockSystemRef: resolvedRef,
+    })
   }
 
-  // Redimensionamento Físico Dinâmico do Túnel no Canvas
-  const applyDriveGeometry = (newDepth: number, newLanes: number, modelId: string) => {
+  const handleSaveDraft = useCallback(async (): Promise<boolean> => {
+    if (saveState.status === "saving") return false
+    setSaveState({ status: "saving" })
+
+    const resolvedChannels = ensureDriveChannels(draftAsObject)
+    const finalProps: Record<string, unknown> = {
+      ...draft.props,
+      channels: resolvedChannels,
+    }
+    const finalLabel = draft.label
+    const finalParentId = draft.parentId
+    const finalWidth = draft.width
+    const finalHeight = draft.height
+
+    let result: { success: boolean; error?: string } = { success: true }
+    if (onCommitAndSave) {
+      result = await onCommitAndSave(selectedObject.id, (currentObj) => ({
+        ...currentObj,
+        label: finalLabel,
+        parentId: finalParentId,
+        width: finalWidth,
+        height: finalHeight,
+        props: {
+          ...currentObj.props,
+          ...finalProps,
+        },
+      }))
+    } else {
+      onUpdateObject({
+        label: finalLabel,
+        parentId: finalParentId,
+        width: finalWidth,
+        height: finalHeight,
+        props: {
+          ...selectedObject.props,
+          ...finalProps,
+        },
+      })
+    }
+
+    if (result.success) {
+      syncChannelSystemMembership(
+        resolvedChannels,
+        String(finalProps.stockSystemRef || ""),
+        finalLabel || selectedObject.id
+      )
+      setIsDirty(false)
+      onDirtyChange?.(false)
+      const savedAt = new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+      setSaveState({ status: "saved", savedAt })
+      return true
+    }
+
+    setSaveState({
+      status: "error",
+      message: result.error || "Não foi possível salvar as alterações no servidor.",
+    })
+    return false
+  }, [
+    saveState.status,
+    draftAsObject,
+    draft,
+    onCommitAndSave,
+    selectedObject.id,
+    selectedObject.props,
+    onUpdateObject,
+    syncChannelSystemMembership,
+    onDirtyChange,
+  ])
+
+  const handleDiscardDraft = useCallback(() => {
+    setDraft(buildDriveDraft(selectedObject))
+    setIsDirty(false)
+    onDirtyChange?.(false)
+    setDimensionGuardError(null)
+    setSaveState({ status: "idle" })
+  }, [selectedObject, onDirtyChange])
+
+  const handleSaveDraftRef = useRef(handleSaveDraft)
+  useEffect(() => {
+    handleSaveDraftRef.current = handleSaveDraft
+  }, [handleSaveDraft])
+
+  useEffect(() => {
+    if (!flushDraftRef) return
+    if (isDirty) {
+      flushDraftRef.current = () => handleSaveDraftRef.current()
+    } else if (flushDraftRef.current) {
+      flushDraftRef.current = null
+    }
+    return () => {
+      if (flushDraftRef) {
+        flushDraftRef.current = null
+      }
+    }
+  }, [flushDraftRef, isDirty])
+
+  // Redimensionamento Físico Dinâmico do Túnel no rascunho
+  const getDriveGeometry = (newDepth: number, newLanes: number, modelId: string) => {
     const dims = calculateDrivePhysicalDimensions(newDepth, newLanes, modelId)
-    const ppm = Number(selectedObject.props?.pixelsPerMeter) || 20
-    const newHeight = Math.round(dims.realLengthM * ppm)
-    const newWidth = Math.round(dims.realWidthM * ppm)
-    onUpdateObject({ width: newWidth, height: newHeight })
+    const ppm = Number(draft.props?.pixelsPerMeter) || 20
+    return {
+      width: Math.round(dims.realWidthM * ppm),
+      height: Math.round(dims.realLengthM * ppm),
+    }
   }
 
   const handleUpdateLevels = (newLevels: number) => {
@@ -310,8 +502,10 @@ export default function DriveOperationalCard({
       }
     }
     setDimensionGuardError(null)
-    onUpdateProp("levels", val)
-    onUpdateProp("capacity", val * depth * lanes)
+    updateDraftPropsBatch({
+      levels: val,
+      capacity: val * depth * lanes,
+    })
   }
 
   const handleUpdateDepth = (newDepth: number) => {
@@ -326,16 +520,18 @@ export default function DriveOperationalCard({
       }
     }
     setDimensionGuardError(null)
-    onUpdateProp("depth", val)
-    onUpdateProp("capacity", levels * val * lanes)
-    applyDriveGeometry(val, lanes, palletModelId)
+    const geo = getDriveGeometry(val, lanes, palletModelId)
+    updateDraftPropsBatch(
+      { depth: val, capacity: levels * val * lanes },
+      geo
+    )
   }
 
   const handleUpdateLanes = (newLanes: number) => {
     const val = Math.max(1, newLanes)
     if (val < lanes) {
       const removedChannels = channels.filter((c) => c.laneIndex > val)
-      const objLabel = String(selectedObject.label || selectedObject.props?.label || selectedObject.props?.code || "").trim()
+      const objLabel = String(draft.label || draft.props?.label || draft.props?.code || "").trim()
       const occupiedRemoved = removedChannels.filter(
         (c) => filterItemsForDriveChannel(objectActiveItems, c, channels, objLabel).length > 0
       )
@@ -349,14 +545,20 @@ export default function DriveOperationalCard({
       }
     }
     setDimensionGuardError(null)
-    onUpdateProp("lanes", val)
-    onUpdateProp("capacity", levels * depth * val)
-    applyDriveGeometry(depth, val, palletModelId)
+    const geo = getDriveGeometry(depth, val, palletModelId)
+    const nextChannels = ensureDriveChannels({
+      ...draftAsObject,
+      props: { ...draft.props, lanes: val },
+    })
+    updateDraftPropsBatch(
+      { lanes: val, capacity: levels * depth * val, channels: nextChannels },
+      geo
+    )
   }
 
   const handleSelectPalletModel = (modelId: string) => {
-    onUpdateProp("palletModel", modelId)
-    applyDriveGeometry(depth, lanes, modelId)
+    const geo = getDriveGeometry(depth, lanes, modelId)
+    updateDraftPropsBatch({ palletModel: modelId }, geo)
   }
 
   const tunnelDims = calculateDrivePhysicalDimensions(depth, lanes, palletModelId)
@@ -380,7 +582,7 @@ export default function DriveOperationalCard({
             <input
               type="text"
               value={code}
-              onChange={(e) => onUpdateProp("code", e.target.value)}
+              onChange={(e) => updateDraftProp("code", e.target.value)}
               className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 font-mono text-xs text-amber-300 font-bold focus:outline-none focus:border-amber-500"
             />
           </div>
@@ -388,8 +590,8 @@ export default function DriveOperationalCard({
             <label className="text-[10px] text-slate-400 block mb-0.5">Nome / Etiqueta</label>
             <input
               type="text"
-              value={String(selectedObject.label || "")}
-              onChange={(e) => onUpdateObject({ label: e.target.value })}
+              value={draft.label}
+              onChange={(e) => updateDraftObject({ label: e.target.value })}
               placeholder="Ex: Drive Sul 01"
               className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
             />
@@ -402,7 +604,7 @@ export default function DriveOperationalCard({
             <input
               type="text"
               value={chao}
-              onChange={(e) => onUpdateProp("chao", e.target.value)}
+              onChange={(e) => updateDraftProp("chao", e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-xs text-slate-200 font-mono mt-0.5"
             />
           </div>
@@ -411,7 +613,7 @@ export default function DriveOperationalCard({
             <input
               type="text"
               value={bloco}
-              onChange={(e) => onUpdateProp("bloco", e.target.value)}
+              onChange={(e) => updateDraftProp("bloco", e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-xs text-slate-200 font-mono mt-0.5"
             />
           </div>
@@ -419,7 +621,7 @@ export default function DriveOperationalCard({
             <span className="text-[9px] text-slate-500 block">Lado</span>
             <select
               value={lado}
-              onChange={(e) => onUpdateProp("lado", e.target.value)}
+              onChange={(e) => updateDraftProp("lado", e.target.value)}
               className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-xs text-slate-200 mt-0.5"
             >
               <option value="PAR">PAR</option>
@@ -435,7 +637,7 @@ export default function DriveOperationalCard({
             <label className="text-[9px] text-slate-400 block mb-0.5">Finalidade de Armazenagem</label>
             <select
               value={purpose}
-              onChange={(e) => onUpdateProp("purpose", e.target.value)}
+              onChange={(e) => updateDraftProp("purpose", e.target.value)}
               className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200"
             >
               <option value="Armazenagem Geral">Armazenagem Geral</option>
@@ -450,7 +652,7 @@ export default function DriveOperationalCard({
             <input
               type="text"
               value={responsible}
-              onChange={(e) => onUpdateProp("responsible", e.target.value)}
+              onChange={(e) => updateDraftProp("responsible", e.target.value)}
               className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200"
             />
           </div>
@@ -502,7 +704,7 @@ export default function DriveOperationalCard({
               type="text"
               placeholder="Ou digite o nome da rua (ex: Rua 01)..."
               value={streetName}
-              onChange={(e) => onUpdateProp("streetName", e.target.value)}
+              onChange={(e) => updateDraftProp("streetName", e.target.value)}
               className="flex-1 bg-slate-950 border border-slate-800 rounded px-2 py-0.5 text-[11px] text-slate-300 focus:outline-none focus:border-amber-500"
             />
           </div>
@@ -529,8 +731,8 @@ export default function DriveOperationalCard({
           <div>
             <label className="text-[9px] text-slate-400 block mb-0.5">Área / Galpão Pai</label>
             <select
-              value={selectedObject.parentId || ""}
-              onChange={(e) => onUpdateObject({ parentId: e.target.value || undefined })}
+              value={draft.parentId || ""}
+              onChange={(e) => updateDraftObject({ parentId: e.target.value || undefined })}
               className="w-full bg-slate-900 border border-slate-800 rounded px-1.5 py-1 text-[11px] text-slate-200"
             >
               <option value="">— Nível Raiz / Sem Pai —</option>
@@ -547,7 +749,7 @@ export default function DriveOperationalCard({
         <div className="mt-1 p-1.5 bg-slate-950/70 rounded border border-slate-800/80 text-[10px] text-slate-400 flex items-center gap-1 font-mono">
           <span className="text-amber-400">Hierarquia:</span>
           <span className="text-slate-300 truncate">
-            {selectedObject.parentId ? "Galpão" : "Raiz"} ➔ {bloco ? `Bloco ${bloco}` : "Bloco 1"} ➔ {streetName ? streetName : "Sem Rua"} ➔ {code}
+            {draft.parentId ? "Galpão" : "Raiz"} ➔ {bloco ? `Bloco ${bloco}` : "Bloco 1"} ➔ {streetName ? streetName : "Sem Rua"} ➔ {code}
           </span>
         </div>
       </div>
@@ -662,7 +864,7 @@ export default function DriveOperationalCard({
             const resolvedChanSys = findSystemByRef(chanSys, systems)
             const isChanOpenSys = isOpenSystem(resolvedChanSys)
             const realOccupiedSlots = getChannelOccupiedSlots(
-              selectedObject,
+              draftAsObject,
               chan,
               channels,
               objectActiveItems,
@@ -787,8 +989,7 @@ export default function DriveOperationalCard({
                                     ? { ...c, stockControlMode: undefined, stockSystemRef: undefined }
                                     : c
                                 )
-                                onUpdateProp("channels", updated)
-                                syncChannelSystemMembership(updated)
+                                updateDraftProp("channels", updated)
                               }}
                               className="text-[9px] text-slate-400 hover:text-white underline cursor-pointer"
                               title="Remover regra individual e voltar a seguir a regra geral do Drive-In"
@@ -808,8 +1009,7 @@ export default function DriveOperationalCard({
                                 ? { ...c, stockControlMode: "livre" as const, stockSystemRef: "" }
                                 : c
                             )
-                            onUpdateProp("channels", updated)
-                            syncChannelSystemMembership(updated)
+                            updateDraftProp("channels", updated)
                           }}
                           className={`px-2 py-1 rounded text-[10px] font-semibold border text-center transition-colors ${
                             chanMode === "livre"
@@ -831,7 +1031,7 @@ export default function DriveOperationalCard({
                                   }
                                 : c
                             )
-                            onUpdateProp("channels", updated)
+                            updateDraftProp("channels", updated)
                           }}
                           className={`px-2 py-1 rounded text-[10px] font-semibold border text-center transition-colors ${
                             chanMode === "vinculado_saldo"
@@ -853,7 +1053,6 @@ export default function DriveOperationalCard({
                             value={chanSys}
                             onChange={(e) => {
                               const chosenCode = e.target.value
-                              const foundSys = findSystemByRef(chosenCode, systems)
                               const updated = channels.map((c) =>
                                 c.id === chan.id
                                   ? {
@@ -863,23 +1062,7 @@ export default function DriveOperationalCard({
                                     }
                                   : c
                               )
-                              onUpdateProp("channels", updated)
-                              syncChannelSystemMembership(updated)
-                              if (foundSys) {
-                                linkStorageToSystem(foundSys.id, {
-                                  storageObjectId: selectedObject.id,
-                                  storageObjectLabel: String(selectedObject.label || selectedObject.id),
-                                  storageType: selectedObject.type,
-                                  role: "armazenamento",
-                                  stockControlMode: isOpenSystem(foundSys) ? "livre" : "vinculado_saldo",
-                                  permissions: {
-                                    allowInbound: true,
-                                    allowOutbound: true,
-                                    allowReturnToOrigin: true,
-                                  },
-                                  configuredAt: new Date().toISOString(),
-                                })
-                              }
+                              updateDraftProp("channels", updated)
                             }}
                             className="w-full bg-blue-950/70 border border-blue-700/60 rounded px-2 py-1 text-[11px] text-blue-100 font-semibold focus:outline-none focus:border-blue-400"
                           >
@@ -992,7 +1175,7 @@ export default function DriveOperationalCard({
               <input
                 type="number"
                 value={maxLoadKgPerPosition}
-                onChange={(e) => onUpdateProp("maxLoadKgPerPosition", Number(e.target.value))}
+                onChange={(e) => updateDraftProp("maxLoadKgPerPosition", Number(e.target.value))}
                 className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-right font-mono text-slate-200"
               />
               <span className="text-slate-500 text-[9px]">kg</span>
@@ -1004,7 +1187,7 @@ export default function DriveOperationalCard({
               <input
                 type="number"
                 value={maxLoadTonPerLane}
-                onChange={(e) => onUpdateProp("maxLoadTonPerLane", Number(e.target.value))}
+                onChange={(e) => updateDraftProp("maxLoadTonPerLane", Number(e.target.value))}
                 className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-right font-mono text-slate-200"
               />
               <span className="text-slate-500 text-[9px]">ton</span>
@@ -1017,7 +1200,7 @@ export default function DriveOperationalCard({
                 type="number"
                 step="0.05"
                 value={maxHeightPerLevelM}
-                onChange={(e) => onUpdateProp("maxHeightPerLevelM", Number(e.target.value))}
+                onChange={(e) => updateDraftProp("maxHeightPerLevelM", Number(e.target.value))}
                 className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-right font-mono text-slate-200"
               />
               <span className="text-slate-500 text-[9px]">m</span>
@@ -1040,7 +1223,7 @@ export default function DriveOperationalCard({
             <input
               type="text"
               value={allowedCategories}
-              onChange={(e) => onUpdateProp("allowedCategories", e.target.value)}
+              onChange={(e) => updateDraftProp("allowedCategories", e.target.value)}
               placeholder="Ex: Secos, Alimentos, Embalados"
               className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
             />
@@ -1053,7 +1236,7 @@ export default function DriveOperationalCard({
             <input
               type="text"
               value={forbiddenCategories}
-              onChange={(e) => onUpdateProp("forbiddenCategories", e.target.value)}
+              onChange={(e) => updateDraftProp("forbiddenCategories", e.target.value)}
               placeholder="Ex: Inflamáveis, Corrosivos, Perecíveis"
               className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-red-300 focus:outline-none focus:border-red-500"
             />
@@ -1065,7 +1248,7 @@ export default function DriveOperationalCard({
               <input
                 type="text"
                 value={allowedEquipment}
-                onChange={(e) => onUpdateProp("allowedEquipment", e.target.value)}
+                onChange={(e) => updateDraftProp("allowedEquipment", e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200"
               />
             </div>
@@ -1073,7 +1256,7 @@ export default function DriveOperationalCard({
               <label className="text-[9px] text-slate-400 block mb-0.5">Regra de Fluxo Físico</label>
               <select
                 value={flowRule}
-                onChange={(e) => onUpdateProp("flowRule", e.target.value)}
+                onChange={(e) => updateDraftProp("flowRule", e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-[11px] text-slate-200"
               >
                 <option value="LIFO (Last-In, First-Out)">LIFO (Drive-In)</option>
@@ -1114,12 +1297,9 @@ export default function DriveOperationalCard({
           <button
             type="button"
             onClick={() => {
-              onUpdateProp("stockControlMode", "livre")
-              onUpdateProp("stockSystemRef", "")
-              systems.forEach((s) => {
-                if (s.participants?.some((p) => p.storageObjectId === selectedObject.id)) {
-                  unlinkStorageFromSystem(s.id, selectedObject.id)
-                }
+              updateDraftPropsBatch({
+                stockControlMode: "livre",
+                stockSystemRef: "",
               })
             }}
             className={`w-full flex items-start gap-2.5 p-2 rounded-lg border text-left transition-colors ${
@@ -1151,7 +1331,7 @@ export default function DriveOperationalCard({
           {/* Opção: Vinculado ao Saldo */}
           <button
             type="button"
-            onClick={() => onUpdateProp("stockControlMode", "vinculado_saldo")}
+            onClick={() => updateDraftProp("stockControlMode", "vinculado_saldo")}
             className={`w-full flex items-start gap-2.5 p-2 rounded-lg border text-left transition-colors ${
               stockControlMode === "vinculado_saldo"
                 ? "bg-blue-950/50 border-blue-700/60 ring-1 ring-blue-600/40"
@@ -1200,25 +1380,7 @@ export default function DriveOperationalCard({
               <select
                 value={stockSystemRef}
                 onChange={(e) => {
-                  const chosenCode = e.target.value
-                  onUpdateProp("stockSystemRef", chosenCode)
-                  syncChannelSystemMembership(channels, chosenCode)
-                  const foundSys = findSystemByRef(chosenCode, systems)
-                  if (foundSys) {
-                    linkStorageToSystem(foundSys.id, {
-                      storageObjectId: selectedObject.id,
-                      storageObjectLabel: String(selectedObject.label || selectedObject.id),
-                      storageType: selectedObject.type,
-                      role: "armazenamento",
-                      stockControlMode: isOpenSystem(foundSys) ? "livre" : "vinculado_saldo",
-                      permissions: {
-                        allowInbound: true,
-                        allowOutbound: true,
-                        allowReturnToOrigin: true,
-                      },
-                      configuredAt: new Date().toISOString(),
-                    })
-                  }
+                  updateDraftProp("stockSystemRef", e.target.value)
                 }}
                 className="w-full bg-blue-950/60 border border-blue-700/60 rounded px-2 py-1 text-xs text-blue-100 font-semibold focus:outline-none focus:border-blue-400"
               >
@@ -1239,7 +1401,7 @@ export default function DriveOperationalCard({
                 <input
                   type="text"
                   value={stockSystemRef}
-                  onChange={(e) => onUpdateProp("stockSystemRef", e.target.value)}
+                  onChange={(e) => updateDraftProp("stockSystemRef", e.target.value)}
                   placeholder="Ou digite o código do sistema (ex: AVARIAS_G300, RETRABALHO)..."
                   className="w-full bg-blue-950/40 border border-blue-800/50 rounded px-2 py-0.5 text-[11px] text-blue-200 placeholder-blue-800/70 focus:outline-none focus:border-blue-500 font-mono"
                 />
@@ -1282,7 +1444,7 @@ export default function DriveOperationalCard({
         depthCount={depth}
         objectLevelsConfig={objectLevelsConfig}
         objectDepthConfig={objectDepthConfig}
-        onUpdateProp={onUpdateProp}
+        onUpdateProp={updateDraftProp}
       />
 
       {/* ── 8. INSPETOR ESTRUTURAL DE ENDEREÇAMENTO ───────────── */}
@@ -1296,6 +1458,99 @@ export default function DriveOperationalCard({
         depthConfig={objectDepthConfig}
         channels={channels}
       />
+
+      {/* ── BARRA FIXA DE SALVAMENTO EXPLÍCITO DO DRIVE-IN / CANAL ── */}
+      <div
+        className={`sticky bottom-1 z-30 rounded-xl border p-2.5 backdrop-blur-md shadow-2xl transition-colors space-y-2 ${
+          saveState.status === "error"
+            ? "bg-rose-950/95 border-rose-500/40"
+            : isDirty
+            ? "bg-[#0c121e]/95 border-amber-500/40"
+            : saveState.status === "saved"
+            ? "bg-[#0c121e]/95 border-emerald-500/40"
+            : "bg-[#0c121e]/95 border-white/[0.08]"
+        }`}
+      >
+        {/* Status / Mensagem de garantia */}
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          {saveState.status === "saving" ? (
+            <span className="flex items-center gap-1.5 text-sky-300 font-normal">
+              <Loader2 size={13} className="animate-spin shrink-0" />
+              <span>Salvando e validando no servidor...</span>
+            </span>
+          ) : saveState.status === "error" ? (
+            <span className="flex items-center gap-1.5 text-rose-300 font-normal">
+              <AlertCircle size={13} className="shrink-0" />
+              <span className="truncate">{saveState.message}</span>
+            </span>
+          ) : saveState.status === "saved" && !isDirty ? (
+            <span className="flex items-center gap-1.5 text-emerald-300 font-normal">
+              <CheckCircle2 size={13} className="shrink-0" />
+              <span>Salvo no servidor ({saveState.savedAt})</span>
+            </span>
+          ) : isDirty ? (
+            <span className="flex items-center gap-1.5 text-amber-300 font-normal">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              <span>Alterações pendentes no Drive-In / Canal</span>
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 text-slate-400 font-light">
+              <CheckCircle2 size={13} className="text-emerald-400/70 shrink-0" />
+              <span>Drive-In e canais sincronizados</span>
+            </span>
+          )}
+        </div>
+
+        {/* Botões */}
+        <div className="flex items-center gap-2">
+          {isDirty && saveState.status !== "saving" && (
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="px-2.5 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 hover:text-white text-[11px] font-normal flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              title="Descartar alterações não salvas"
+            >
+              <RotateCcw size={12} />
+              <span>Descartar</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleSaveDraft()}
+            disabled={saveState.status === "saving"}
+            className={`flex-1 py-2 px-3 rounded-lg text-[11px] font-normal flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+              saveState.status === "error"
+                ? "bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200"
+                : isDirty
+                ? "bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 shadow-lg shadow-emerald-950/30"
+                : "bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 hover:text-white"
+            }`}
+          >
+            {saveState.status === "saving" ? (
+              <>
+                <Loader2 size={13} className="animate-spin" />
+                <span>Salvando...</span>
+              </>
+            ) : saveState.status === "error" ? (
+              <>
+                <Save size={13} />
+                <span>Tentar Salvar Novamente</span>
+              </>
+            ) : isDirty ? (
+              <>
+                <Save size={13} />
+                <span>Salvar Drive-In / Canal</span>
+              </>
+            ) : (
+              <>
+                <Save size={13} />
+                <span>Salvar Agora</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

@@ -27,15 +27,19 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Wrench,
-  ClipboardList,
-  ArrowUp,
-  ArrowDown,
-  History,
 } from "lucide-react"
 import { motion, AnimatePresence } from "framer-motion"
 import { supabase } from "@/lib/supabase"
 import { cn } from "@/lib/utils"
 import * as XLSX from "xlsx"
+import { ITEMS_UPDATED_EVENT } from "@/lib/driveOccupancy"
+import {
+  ESTOQUE_LINK_UPDATED_EVENT,
+  fetchLinkedSystemSkuStockSummary,
+  getLocalEstoqueWorkspaceLink,
+  type EstoqueWorkspaceLink,
+} from "@/lib/estoqueWorkspaceLink"
+import { EstoqueWorkspaceLinkSection } from "./EstoqueWorkspaceLinkSection"
 
 interface BaseCodigo {
   "Código": string
@@ -538,10 +542,13 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
   const [pedidas, setPedidas] = useState<EmbalagemRegistro[]>([])
   const [atuais, setAtuais] = useState<EmbalagemRegistro[]>([])
   const [chegando, setChegando] = useState<EmbalagemRegistro[]>([])
-  const [estoqueG300, setEstoqueG300] = useState<any[]>([])
   const [estoqueConserto, setEstoqueConserto] = useState<any[]>([])
   const [pedidosBa, setPedidosBa] = useState<any[]>([])
   const [togglingBa, setTogglingBa] = useState(false)
+  const [linkedWorkspaceSystem, setLinkedWorkspaceSystem] = useState<EstoqueWorkspaceLink | null>(() =>
+    getLocalEstoqueWorkspaceLink()
+  )
+  const [linkedSystemSkuStock, setLinkedSystemSkuStock] = useState<Record<string, number>>({})
 
   // ─── BA Confirm Modal (entry confirmation per NF when marking Status BA) ───
   interface BaConfirmItem {
@@ -564,22 +571,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
   const [baConfirmModalItem, setBaConfirmModalItem] = useState<BaConfirmModalData | null>(null)
   const [savingBaConfirm, setSavingBaConfirm] = useState(false)
 
-  // ─── Movement Modal (entrada/saída manual in Estoque G300) ───
-  interface MovimentacaoModalData { item?: any; codigoProduto?: string; tipo: 'ENTRADA' | 'SAÍDA'; quantidade: number; motivo: string }
-  const [movimentacaoModalItem, setMovimentacaoModalItem] = useState<MovimentacaoModalData | null>(null)
-  const [savingMovimentacao, setSavingMovimentacao] = useState(false)
-
-  // ─── Movement History ───
-  const [showMovimentacoesHistoryModal, setShowMovimentacoesHistoryModal] = useState(false)
-  const [movimentacoesEmbalagens, setMovimentacoesEmbalagens] = useState<any[]>([])
-  const [showAddMovForm, setShowAddMovForm] = useState(false)
-  const [addMovCodigo, setAddMovCodigo] = useState('')
-  const [addMovTipo, setAddMovTipo] = useState<'ENTRADA' | 'SAÍDA'>('ENTRADA')
-  const [addMovQty, setAddMovQty] = useState(1)
-  const [addMovMotivo, setAddMovMotivo] = useState('')
-
-
-  
   const [subTab, setSubTab] = useState<"comparativo" | "pedidas" | "atuais" | "chegando" | "estoque_g300" | "conserto" | "ordem_pedido">("comparativo")
   const [search, setSearch] = useState("")
   const [user, setUser] = useState<any>(null)
@@ -596,9 +587,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
   const [groupByNf, setGroupByNf] = useState<boolean>(true)
   const [expandedNfGroups, setExpandedNfGroups] = useState<Set<string>>(new Set())
   const [importedFileName, setImportedFileName] = useState("")
-  const [showAddG300Modal, setShowAddG300Modal] = useState(false)
-  const [addG300Search, setAddG300Search] = useState("")
-  const [selectedBaItems, setSelectedBaItems] = useState<Set<string>>(new Set())
   const dropdownRef = useRef<HTMLDivElement>(null)
 
   const [parsedRows, setParsedRows] = useState<any[]>([])
@@ -750,7 +738,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
 
     setSavingBaConfirm(true)
     try {
-      // 1. Insert all unmarked items of this NF into pedidos_ba
       const insertBaRows = itemsToProcess.map(it => {
         const payload: any = {
           solicitacao: it.solicitacao,
@@ -763,119 +750,12 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
       const { error: baErr } = await supabase.from('pedidos_ba').insert(insertBaRows)
       if (baErr) throw baErr
 
-      // 2. Update or insert estoque_g300 & movement records per item with qty > 0
-      const runningCdByKey = new Map<string, { id?: any; cd: number }>()
-      estoqueG300.forEach(r => {
-        const k = `${String(r.codigo_embalagem || '').trim().toUpperCase()}||${String(r.codigo_produto || '').trim().toUpperCase()}`
-        runningCdByKey.set(k, { id: r.id, cd: Number(r.cd) || 0 })
-      })
-
-      for (const it of itemsToProcess) {
-        if (it.confirmQty <= 0) continue
-        const embUpper = it.codigoEmbalagem.trim().toUpperCase()
-        const skuUpper = it.sku.trim().toUpperCase()
-        const key = `${embUpper}||${skuUpper}`
-        const existing = runningCdByKey.get(key)
-
-        if (existing?.id) {
-          const nextCd = existing.cd + it.confirmQty
-          const { error: upErr } = await supabase
-            .from('estoque_g300')
-            .update({ cd: nextCd })
-            .eq('id', existing.id)
-          if (upErr) throw upErr
-          runningCdByKey.set(key, { id: existing.id, cd: nextCd })
-        } else {
-          const { data: insertedRows, error: insErr } = await supabase
-            .from('estoque_g300')
-            .insert([{
-              codigo_embalagem: it.codigoEmbalagem,
-              descricao_embalagem: it.descricaoEmbalagem,
-              codigo_produto: it.sku,
-              modelo_produto: it.modeloProduto,
-              cd: it.confirmQty,
-              status: '',
-            }])
-            .select()
-          if (insErr) throw insErr
-          const created = insertedRows?.[0]
-          runningCdByKey.set(key, { id: created?.id, cd: it.confirmQty })
-        }
-
-        const movRecord = {
-          tipo: 'ENTRADA',
-          codigo_produto: it.sku,
-          quantidade: it.confirmQty,
-          motivo: data.observacao || `Entrada via Status BA (NF ${data.nf})`,
-          data: new Date().toISOString(),
-          usuario: user?.email || 'sistema',
-        }
-        try {
-          await supabase.from('movimentacoes_embalagens').insert([movRecord])
-        } catch {
-          const prev = JSON.parse(localStorage.getItem('movimentacoesEmbalagensHistory') || '[]')
-          localStorage.setItem('movimentacoesEmbalagensHistory', JSON.stringify([{ ...movRecord, id: Date.now() }, ...prev]))
-        }
-      }
-
       setBaConfirmModalItem(null)
       await fetchData()
     } catch (err: any) {
       alert('Erro ao confirmar entrada BA da NF: ' + err.message)
     } finally {
       setSavingBaConfirm(false)
-    }
-  };
-
-  // ─── Save manual Movimento (Entrada / Saída) ─────────────────────────────────
-  const handleSaveMovimentacao = async (data: MovimentacaoModalData) => {
-    if (data.quantidade <= 0) { alert('Quantidade deve ser maior que zero.'); return; }
-    const codProd = (data.codigoProduto || data.item?.codigo_produto || '').trim().toUpperCase();
-    if (!codProd) { alert('Informe o código do produto.'); return; }
-
-    setSavingMovimentacao(true);
-    try {
-      const existing = data.item || estoqueG300.find(r => String(r.codigo_produto || '').trim().toUpperCase() === codProd);
-
-      if (existing?.id) {
-        const currentCd = Number(existing.cd) || 0;
-        const newCd = data.tipo === 'ENTRADA' ? currentCd + data.quantidade : Math.max(0, currentCd - data.quantidade);
-        const { error: upErr } = await supabase
-          .from('estoque_g300')
-          .update({ cd: newCd })
-          .eq('id', existing.id);
-        if (upErr) throw upErr;
-      } else {
-        const initialCd = data.tipo === 'ENTRADA' ? data.quantidade : 0;
-        const { error: insErr } = await supabase.from('estoque_g300').insert([{
-          codigo_produto: codProd,
-          cd: initialCd,
-          status: '',
-        }]);
-        if (insErr) throw insErr;
-      }
-
-      const movRecord = {
-        tipo: data.tipo,
-        codigo_produto: codProd,
-        quantidade: data.quantidade,
-        motivo: data.motivo || '',
-        data: new Date().toISOString(),
-        usuario: user?.email || 'sistema',
-      };
-      try {
-        await supabase.from('movimentacoes_embalagens').insert([movRecord]);
-      } catch {
-        const prev = JSON.parse(localStorage.getItem('movimentacoesEmbalagensHistory') || '[]');
-        localStorage.setItem('movimentacoesEmbalagensHistory', JSON.stringify([{ ...movRecord, id: Date.now() }, ...prev]));
-      }
-
-      setMovimentacaoModalItem(null);
-      await fetchData();
-    } catch (err: any) {
-      alert('Erro ao salvar movimentação: ' + err.message);
-    } finally {
-      setSavingMovimentacao(false);
     }
   };
 
@@ -1154,12 +1034,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
       setChegando(cRes.data || [])
 
       try {
-        const gRes = await supabase.from("estoque_g300").select("*").order("id", { ascending: true })
-        if (gRes.data) setEstoqueG300(gRes.data)
-      } catch (g300Err) {
-        console.error("Failed to load estoque_g300:", g300Err)
-      }
-      try {
         const cRes = await supabase.from("estoque_conserto").select("*").order("id", { ascending: true })
         if (cRes.data) setEstoqueConserto(cRes.data)
       } catch (cErr) {
@@ -1172,13 +1046,11 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
         console.error("Failed to load pedidos_ba:", baErr)
       }
       try {
-        const movRes = await supabase.from("movimentacoes_embalagens").select("*").order("data", { ascending: false })
-        const dbMovs = movRes.data || []
-        const localMovs = JSON.parse(localStorage.getItem('movimentacoesEmbalagensHistory') || '[]')
-        setMovimentacoesEmbalagens([...dbMovs, ...localMovs])
-      } catch {
-        const localMovs = JSON.parse(localStorage.getItem('movimentacoesEmbalagensHistory') || '[]')
-        setMovimentacoesEmbalagens(localMovs)
+        const { link, summary } = await fetchLinkedSystemSkuStockSummary()
+        setLinkedWorkspaceSystem(link)
+        setLinkedSystemSkuStock(summary.bySku)
+      } catch (linkErr) {
+        console.error("Failed to load linked Estoque G300 system stock:", linkErr)
       }
     } catch (err) {
       console.error(err)
@@ -1188,6 +1060,27 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
   }
 
   useEffect(() => { fetchData() }, [refreshTrigger])
+
+  useEffect(() => {
+    let active = true
+    const syncLinkedStock = async () => {
+      try {
+        const { link, summary } = await fetchLinkedSystemSkuStockSummary()
+        if (!active) return
+        setLinkedWorkspaceSystem(link)
+        setLinkedSystemSkuStock(summary.bySku)
+      } catch {
+        // ignore transient sync error
+      }
+    }
+    window.addEventListener(ESTOQUE_LINK_UPDATED_EVENT, syncLinkedStock)
+    window.addEventListener(ITEMS_UPDATED_EVENT, syncLinkedStock)
+    return () => {
+      active = false
+      window.removeEventListener(ESTOQUE_LINK_UPDATED_EVENT, syncLinkedStock)
+      window.removeEventListener(ITEMS_UPDATED_EVENT, syncLinkedStock)
+    }
+  }, [])
 
   // ─── Aggregations ──────────────────────────────────────────────────────────
   const avariasPerSku = useMemo(() => {
@@ -1298,22 +1191,13 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
 
   const atuaisPerSku = useMemo(() => {
     const m: Record<string, number> = {}
-    // estoqueG300 é o estoque do CD — calcula dinamicamente das movimentações (ENTRADA - SAÍDA)
-    movimentacoesEmbalagens.forEach(mov => {
-      const c = String(mov.codigo_produto || mov.codigo || "").trim().toUpperCase()
-      if (!c) return
-      const qty = Number(mov.quantidade) || 0
-      const isEntrada = String(mov.tipo || "").toUpperCase().includes("ENTRADA")
-      const delta = isEntrada ? qty : -qty
-      m[c] = (m[c] || 0) + delta
-    })
-    // Inclui apenas linhas novas não salvas manualmente
-    estoqueG300.filter(r => r.isNew).forEach(r => {
-      const c = String(r.codigo_produto || "").trim().toUpperCase()
-      if (c) m[c] = (m[c] || 0) + Math.round(Number(r.cd) || 0)
+    // Disponível CD contado a partir das posições do sistema vinculado no Estoque G300
+    Object.entries(linkedSystemSkuStock).forEach(([sku, qty]) => {
+      const c = String(sku || "").trim().toUpperCase()
+      if (c && qty > 0) m[c] = (m[c] || 0) + Math.round(qty)
     })
     return m
-  }, [movimentacoesEmbalagens, estoqueG300])
+  }, [linkedSystemSkuStock])
 
   const consertoPerSku = useMemo(() => {
     const m: Record<string, number> = {}
@@ -1374,9 +1258,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
 
   // Helper to find packaging code for a product SKU
   const getEmbCode = (prodCode: string) => {
-    const g300Item = estoqueG300.find(r => String(r.codigo_produto).trim().toUpperCase() === prodCode.trim().toUpperCase())
-    if (g300Item?.codigo_embalagem) return String(g300Item.codigo_embalagem).trim()
-    
     const consertoItem = estoqueConserto.find(r => String(r.codigo_produto).trim().toUpperCase() === prodCode.trim().toUpperCase())
     if (consertoItem?.codigo_embalagem) return String(consertoItem.codigo_embalagem).trim()
 
@@ -1388,9 +1269,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
 
   // Helper to find packaging description
   const getEmbDesc = (prodCode: string, embCode: string) => {
-    const g300Item = estoqueG300.find(r => String(r.codigo_produto).trim().toUpperCase() === prodCode.trim().toUpperCase())
-    if (g300Item?.descricao_embalagem) return String(g300Item.descricao_embalagem).trim()
-
     const consertoItem = estoqueConserto.find(r => String(r.codigo_produto).trim().toUpperCase() === prodCode.trim().toUpperCase())
     if (consertoItem?.descricao_embalagem) return String(consertoItem.descricao_embalagem).trim()
 
@@ -1408,9 +1286,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
   const getModelo = (sku: string) => {
     const base = baseCodigos.find(b => String(b["Código"]).trim().toUpperCase() === sku.trim().toUpperCase())
     if (base?.["Grade"]) return String(base["Grade"])
-    
-    const g300Item = estoqueG300.find(r => String(r.codigo_produto).trim().toUpperCase() === sku.trim().toUpperCase())
-    if (g300Item?.modelo_produto) return String(g300Item.modelo_produto)
     
     const pedidasItem = pedidas.find(r => String(r.codigo).trim().toUpperCase() === sku.trim().toUpperCase())
     if (pedidasItem?.modelo_produto || pedidasItem?.modelo) return String(pedidasItem.modelo_produto || pedidasItem.modelo)
@@ -1487,9 +1362,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
         })
       }
     }
-    estoqueG300.filter(r => !r.isNew && r.codigo_produto && r.codigo_embalagem).forEach(r =>
-      addStockPair(r.codigo_produto, r.codigo_embalagem, r.descricao_embalagem || '')
-    )
     estoqueConserto.filter(r => !r.isNew && r.codigo_produto && r.codigo_embalagem).forEach(r =>
       addStockPair(r.codigo_produto, r.codigo_embalagem, r.descricao_embalagem || '')
     )
@@ -1511,28 +1383,7 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
             String(r.codigo_embalagem).trim().toUpperCase() === embCodigo)
           .reduce((sum, r) => sum + Math.round(Number(r.cd) || 0), 0)
 
-        // Calcula estG300 dinamicamente a partir do histórico de movimentações (ENTRADA - SAÍDA)
-        const movG300Balance = movimentacoesEmbalagens
-          .filter(r => {
-            const movSku = String(r.codigo_produto || r.codigo || '').trim().toUpperCase()
-            if (movSku !== sku) return false
-            const movEmb = String(r.codigo_embalagem || '').trim().toUpperCase()
-            if (movEmb && embCodigo) return movEmb === embCodigo
-            return true
-          })
-          .reduce((sum, r) => {
-            const qty = Number(r.quantidade) || 0
-            const isEntrada = String(r.tipo || '').toUpperCase().includes('ENTRADA')
-            return isEntrada ? sum + qty : sum - qty
-          }, 0)
-
-        const unsavedG300 = estoqueG300
-          .filter(r => r.isNew &&
-            String(r.codigo_produto).trim().toUpperCase() === sku &&
-            String(r.codigo_embalagem || '').trim().toUpperCase() === embCodigo)
-          .reduce((sum, r) => sum + Math.round(Number(r.cd) || 0), 0)
-
-        const estG300 = Math.max(0, movG300Balance + unsavedG300)
+        const estG300 = Math.max(0, Math.round(atuaisPerSku[sku] || 0))
 
         const enviadoNaoChegou = pedidas
           .filter(r => !r.isNew &&
@@ -1617,7 +1468,7 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
     })
 
     return finalResult
-  }, [baseCodigos, avariasPerSku, estoqueG300, estoqueConserto, pedidas, pedidosBa, movimentacoesEmbalagens])
+  }, [baseCodigos, avariasPerSku, atuaisPerSku, estoqueConserto, pedidas, pedidosBa])
 
   const filteredOrdemPedidoRows = useMemo(() => {
     // Exclui rótulos da ordem de pedido
@@ -1717,54 +1568,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
       )
     }
 
-    if (subTab === "estoque_g300") {
-      // Dynamically calculate stock balance per SKU from movement history (sum ENTRADAS - sum SAÍDAS)
-      const movBalanceMap = new Map<string, number>()
-      
-      movimentacoesEmbalagens.forEach(mov => {
-        const sku = String(mov.codigo_produto || mov.codigo || '').trim().toUpperCase()
-        if (!sku) return
-        const qty = Number(mov.quantidade) || 0
-        const isEntrada = String(mov.tipo || '').toUpperCase().includes('ENTRADA')
-        const delta = isEntrada ? qty : -qty
-        
-        movBalanceMap.set(sku, (movBalanceMap.get(sku) || 0) + delta)
-      })
-
-      const skuMap = new Map<string, any>()
-
-      // Add SKUs that have active movement history
-      movBalanceMap.forEach((calculatedCd, sku) => {
-        const dbRow = estoqueG300.find(r => String(r.codigo_produto || r.codigo || '').trim().toUpperCase() === sku)
-        const baseRow = baseCodigos.find(b => String(b["Código"] || '').trim().toUpperCase() === sku)
-        
-        skuMap.set(sku, {
-          id: dbRow?.id,
-          codigo_embalagem: dbRow?.codigo_embalagem || sku,
-          descricao_embalagem: dbRow?.descricao_embalagem || '',
-          codigo_produto: sku,
-          modelo_produto: dbRow?.modelo_produto || baseRow?.["Descrição"] || '',
-          cd: calculatedCd,
-          status: dbRow?.status || 'Ativo',
-          isDirty: dbRow?.isDirty,
-          isNew: dbRow?.isNew
-        })
-      })
-
-      // Include unsaved new rows added manually by the user
-      estoqueG300.filter(r => r.isNew).forEach(item => {
-        const sku = String(item.codigo_produto || item.codigo || '').trim().toUpperCase() || `NEW_${Date.now()}`
-        if (!skuMap.has(sku)) {
-          skuMap.set(sku, { ...item, codigo_produto: sku, cd: Number(item.cd) || 0 })
-        }
-      })
-
-      const consolidatedList = Array.from(skuMap.values())
-
-      if (!search) return consolidatedList
-      const t = search.toLowerCase().trim()
-      return consolidatedList.filter(r => matchesTerm(r, t))
-    }
     if (subTab === "conserto") {
       if (!search) return estoqueConserto
       const t = search.toLowerCase().trim()
@@ -1778,16 +1581,15 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
       const desc = baseCodigos.find(b => String(b["Código"]).toUpperCase() === String(r.codigo || '').toUpperCase())?.["Descrição"] || ''
       return desc.toLowerCase().includes(t)
     })
-  }, [subTab, pedidas, atuais, chegando, estoqueG300, estoqueConserto, search, baseCodigos, movimentacoesEmbalagens])
+  }, [subTab, pedidas, atuais, chegando, estoqueConserto, search, baseCodigos])
 
   const hasUnsaved = useMemo(() => {
-    if (subTab === "estoque_g300") return estoqueG300.some(r => r.isDirty)
     if (subTab === "conserto") return estoqueConserto.some(r => r.isDirty)
     if (subTab === "pedidas") return pedidas.some(r => r.isDirty)
     if (subTab === "atuais") return atuais.some(r => r.isDirty)
     if (subTab === "chegando") return chegando.some(r => r.isDirty)
     return false
-  }, [subTab, pedidas, atuais, chegando, estoqueG300, estoqueConserto])
+  }, [subTab, pedidas, atuais, chegando, estoqueConserto])
 
   const cellSkus = useMemo(() => {
     if (!skuSearchCell) return baseCodigos.slice(0, 8)
@@ -1795,29 +1597,12 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
     return baseCodigos.filter(b => b["Código"].toLowerCase().includes(t) || b["Descrição"].toLowerCase().includes(t)).slice(0, 8)
   }, [baseCodigos, skuSearchCell])
 
-  const exportarEstoqueG300 = () => {
-    const data = subTab === "estoque_g300" ? estoqueG300 : estoqueConserto
-    if (!data.length) { alert('Nenhum dado para exportar.'); return }
-    let csv = '\uFEFFCód. Embalagem;Descrição Embalagem;Cód. Produto;Modelo Produto;CD;Status\n'
-    data.forEach((r: any) => {
-      csv += `"${r.codigo_embalagem || ''}";"${(r.descricao_embalagem || '').replace(/"/g, '""')}";"${r.codigo_produto || ''}";"${(r.modelo_produto || '').replace(/"/g, '""')}";${r.cd ?? 0};"${r.status || ''}"\n`
-    })
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(blob)
-    link.setAttribute('download', `estoque_g300_${new Date().toISOString().split('T')[0]}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-  }
-
   const addRow = () => {
     if (!user) { alert("Faça login para adicionar lançamentos."); return }
     const today = new Date().toISOString().split("T")[0]
-    if (subTab === "estoque_g300" || subTab === "conserto") {
+    if (subTab === "conserto") {
       const row = { codigo_embalagem: "", descricao_embalagem: "", codigo_produto: "", modelo_produto: "", cd: 0, status: "", isNew: true, isDirty: true }
-      if (subTab === "estoque_g300") setEstoqueG300([row, ...estoqueG300])
-      else setEstoqueConserto([row, ...estoqueConserto])
+      setEstoqueConserto([row, ...estoqueConserto])
     } else {
       const row: EmbalagemRegistro = { codigo: "", quantidade: null, isNew: true, isDirty: true }
       if (subTab === "pedidas") { row.data = today; setPedidas([row, ...pedidas]) }
@@ -1827,9 +1612,7 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
   }
 
   const updateRow = (idx: number, field: string, value: any) => {
-    if (subTab === "estoque_g300") {
-      const u = [...estoqueG300]; u[idx] = { ...u[idx], [field]: value, isDirty: true }; setEstoqueG300(u)
-    } else if (subTab === "conserto") {
+    if (subTab === "conserto") {
       const u = [...estoqueConserto]; u[idx] = { ...u[idx], [field]: value, isDirty: true }; setEstoqueConserto(u)
     } else {
       const fieldKey = field as keyof EmbalagemRegistro
@@ -1840,8 +1623,7 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
   }
 
   const removeRow = (idx: number) => {
-    if (subTab === "estoque_g300") setEstoqueG300(estoqueG300.filter((_, i) => i !== idx))
-    else if (subTab === "conserto") setEstoqueConserto(estoqueConserto.filter((_, i) => i !== idx))
+    if (subTab === "conserto") setEstoqueConserto(estoqueConserto.filter((_, i) => i !== idx))
     else if (subTab === "pedidas") setPedidas(pedidas.filter((_, i) => i !== idx))
     else if (subTab === "atuais") setAtuais(atuais.filter((_, i) => i !== idx))
     else if (subTab === "chegando") setChegando(chegando.filter((_, i) => i !== idx))
@@ -1852,14 +1634,15 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
       pedidas: { list: pedidas, table: "embalagens_pedidas" }, 
       atuais: { list: atuais, table: "embalagens_atuais" }, 
       chegando: { list: chegando, table: "embalagens_chegando" },
-      estoque_g300: { list: estoqueG300, table: "estoque_g300" },
       conserto: { list: estoqueConserto, table: "estoque_conserto" }
     }
-    const { list, table } = listMap[subTab as keyof typeof listMap]
+    const entry = listMap[subTab as keyof typeof listMap]
+    if (!entry) return
+    const { list, table } = entry
     const dirty = list.filter(r => r.isDirty)
     if (!dirty.length) return
 
-    if (subTab === "estoque_g300" || subTab === "conserto") {
+    if (subTab === "conserto") {
       if (dirty.some(r => !r.codigo_embalagem || !r.codigo_produto)) {
         alert("Preencha o código da embalagem e do produto em todas as linhas."); return
       }
@@ -1872,7 +1655,7 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
     setSaving(true)
     try {
       for (const row of dirty) {
-        if (subTab === "estoque_g300" || subTab === "conserto") {
+        if (subTab === "conserto") {
           const payload = {
             codigo_embalagem: row.codigo_embalagem.trim().toUpperCase(),
             descricao_embalagem: (row.descricao_embalagem || '').trim(),
@@ -1903,7 +1686,7 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
     }
   }
 
-  const deleteRecord = async (table: "embalagens_atuais" | "embalagens_pedidas" | "embalagens_chegando" | "estoque_g300" | "estoque_conserto", id: number) => {
+  const deleteRecord = async (table: "embalagens_atuais" | "embalagens_pedidas" | "embalagens_chegando" | "estoque_conserto", id: number) => {
     if (!user) { alert("Faça login para excluir."); return }
     if (!confirm("Excluir este lançamento?")) return
     try {
@@ -2085,36 +1868,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
           </div>
         )}
 
-        {subTab === "estoque_g300" && user && (
-          <div className="ml-auto flex gap-2">
-            <button
-              onClick={() => setShowMovimentacoesHistoryModal(true)}
-              className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 px-4 py-2.5 rounded-xl text-[11px] font-semibold uppercase tracking-widest transition-all cursor-pointer"
-              title="Histórico de Movimentações"
-            >
-              <ClipboardList size={13} className="text-violet-400" /> Movimentações
-            </button>
-            <button
-              onClick={exportarEstoqueG300}
-              className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 px-4 py-2.5 rounded-xl text-[11px] font-semibold uppercase tracking-widest transition-all cursor-pointer"
-              title="Exportar Excel"
-            >
-              <FileText size={13} className="text-emerald-400" /> Exportar Excel
-            </button>
-
-            <button
-              onClick={saveRows}
-              disabled={saving || !hasUnsaved}
-              className={cn(
-                "flex items-center gap-2 px-4 py-2.5 rounded-xl text-[11px] font-semibold uppercase tracking-widest transition-all",
-                hasUnsaved ? "bg-blue-600 hover:bg-blue-500 text-white cursor-pointer" : "bg-slate-900 text-slate-600 border border-slate-800 cursor-not-allowed"
-              )}
-            >
-              {saving ? <Loader2 className="animate-spin" size={13} /> : <Save size={13} />}
-              Salvar
-            </button>
-          </div>
-        )}
         {subTab === "conserto" && user && (
           <div className="ml-auto flex gap-2">
             <button onClick={addRow} className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-[11px] font-semibold uppercase tracking-widest transition-all cursor-pointer">
@@ -2198,9 +1951,14 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
                     ? <div className="h-8 w-20 bg-slate-800 rounded animate-pulse mt-1" />
                     : <AnimatedNumber value={totalEstoque} className="text-3xl font-light text-white block leading-none mt-1" />
                   }
-                  <p className="text-[9px] text-slate-400 mt-2 font-bold flex items-center gap-2">
+                  <p className="text-[9px] text-slate-400 mt-2 font-bold flex items-center gap-2 flex-wrap">
                     <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> CD: <span className="text-white font-bold">{totalCd.toLocaleString("pt-BR")}</span></span>
                     <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> CONSERTO: <span className="text-white font-bold">{totalConserto.toLocaleString("pt-BR")}</span></span>
+                  </p>
+                  <p className="text-[9px] text-slate-500 mt-1 truncate">
+                    {linkedWorkspaceSystem
+                      ? `CD via sistema: ${linkedWorkspaceSystem.systemName}`
+                      : "Nenhum sistema vinculado em Estoque G300"}
                   </p>
                 </div>
               </div>
@@ -2966,14 +2724,25 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
             </div>
           </motion.div>
 
+          ) : subTab === "estoque_g300" ? (
+          /* ─── ESTOQUE G300 (SISTEMA VINCULADO DO WORKSPACE) ─── */
+          <motion.div
+            key="estoque_g300"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+          >
+            <EstoqueWorkspaceLinkSection user={user} searchQuery={search} />
+          </motion.div>
+
           ) : (
-          /* ─── SPREADSHEET TABS (estoque_g300 / conserto / atuais / chegando) ─── */
+          /* ─── SPREADSHEET TABS (conserto / atuais / chegando) ─── */
           <motion.div key="spreadsheet" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }}
             className="rounded-xl overflow-hidden border border-white/[0.06] bg-[#0B1120]"
           >
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.06]">
               <h3 className="text-[11px] font-semibold text-slate-300 uppercase tracking-widest">
-                {subTab === "conserto" ? "Conserto" : subTab === "estoque_g300" ? "Estoque G300" : subTab === "atuais" ? "Estoque CD / Conserto" : "Cargas a Caminho"}
+                {subTab === "conserto" ? "Conserto" : subTab === "atuais" ? "Estoque CD / Conserto" : "Cargas a Caminho"}
               </h3>
             </div>
 
@@ -2981,14 +2750,10 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
               <table className="w-full text-left border-collapse min-w-[800px]">
                 <thead>
                   <tr className="border-b border-white/[0.04] bg-white/[0.01]">
-                    {(subTab === "estoque_g300" || subTab === "conserto") ? (
+                    {subTab === "conserto" ? (
                       <>
-                        {subTab !== "estoque_g300" && (
-                          <>
-                            <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-300 uppercase tracking-widest w-[160px]">Cód. Embalagem</th>
-                            <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-300 uppercase tracking-widest w-[240px]">Descrição Embalagem</th>
-                          </>
-                        )}
+                        <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-300 uppercase tracking-widest w-[160px]">Cód. Embalagem</th>
+                        <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-300 uppercase tracking-widest w-[240px]">Descrição Embalagem</th>
                         <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-400 uppercase tracking-widest w-[110px]">Cód. Produto</th>
                         <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-400 uppercase tracking-widest">Modelo Produto</th>
                         <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-400 uppercase tracking-widest text-center w-[80px]">CD</th>
@@ -3002,28 +2767,26 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
                         <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-300 uppercase tracking-widest text-center w-[120px]">Quantidade</th>
                       </>
                     )}
-                    {subTab !== "estoque_g300" && (
-                      <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-300 uppercase tracking-widest text-right w-[70px]">Ação</th>
-                    )}
+                    <th className="px-3 py-1.5 text-[9px] font-semibold text-slate-300 uppercase tracking-widest text-right w-[70px]">Ação</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.03] bg-[#0B1120]">
                   {loading ? (
                     <tr>
-                      <td colSpan={subTab === "conserto" ? 7 : subTab === "estoque_g300" ? 4 : 5} className="px-8 py-10 text-center text-slate-500">
+                      <td colSpan={subTab === "conserto" ? 7 : 5} className="px-8 py-10 text-center text-slate-500">
                         <Loader2 className="animate-spin text-blue-500 mx-auto mb-2" size={20} />
                         Carregando...
                       </td>
                     </tr>
                   ) : activeList.length === 0 ? (
                     <tr>
-                      <td colSpan={subTab === "conserto" ? 7 : subTab === "estoque_g300" ? 4 : 5} className="px-8 py-10 text-center text-slate-600">
+                      <td colSpan={subTab === "conserto" ? 7 : 5} className="px-8 py-10 text-center text-slate-600">
                         <Inbox size={22} className="mx-auto mb-2" />
                         Nenhum lançamento. Clique em 'Nova Linha'.
                       </td>
                     </tr>
                   ) : activeList.map((item, idx) => {
-                    const base = (subTab !== "estoque_g300" && subTab !== "conserto")
+                    const base = subTab !== "conserto"
                       ? baseCodigos.find(b => String(b["Código"]).trim().toUpperCase() === String(item.codigo).trim().toUpperCase())
                       : null
                     const dateVal = item.chegada || item.data || ""
@@ -3049,7 +2812,7 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
                         if (targetIdx < activeList.length) {
                           cells.forEach((val, colOffset) => {
                             const colIdx = startCol + colOffset;
-                            if (subTab === "estoque_g300" || subTab === "conserto") {
+                            if (subTab === "conserto") {
                               if (colIdx === 0) updateRow(targetIdx, "codigo_embalagem", val);
                               else if (colIdx === 1) updateRow(targetIdx, "descricao_embalagem", val);
                               else if (colIdx === 2) updateRow(targetIdx, "codigo_produto", val);
@@ -3072,26 +2835,22 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
                         item.isDirty && "bg-blue-500/[0.03]",
                         item.isNew && "bg-emerald-500/[0.03]"
                       )}>
-                        {(subTab === "estoque_g300" || subTab === "conserto") ? (
+                        {subTab === "conserto" ? (
                           <>
-                            {subTab !== "estoque_g300" && (
-                              <>
-                                <td className="p-0">
-                                  <input type="text" value={item.codigo_embalagem || ''}
-                                    onChange={e => updateRow(idx, "codigo_embalagem", e.target.value)}
-                                    onPaste={e => handleSmartPaste(e, 0)}
-                                    placeholder="Cód. Embalagem..."
-                                    className="w-full bg-transparent border-none px-3 py-1.5 text-[10.5px] text-white font-mono font-normal focus:bg-slate-900/60 focus:outline-none uppercase" />
-                                </td>
-                                <td className="p-0">
-                                  <input type="text" value={item.descricao_embalagem || ''}
-                                    onChange={e => updateRow(idx, "descricao_embalagem", e.target.value)}
-                                    onPaste={e => handleSmartPaste(e, 1)}
-                                    placeholder="Descrição..."
-                                    className="w-full bg-transparent border-none px-3 py-1.5 text-[10.5px] text-slate-300 font-mono font-normal focus:bg-slate-900/60 focus:outline-none" />
-                                </td>
-                              </>
-                            )}
+                            <td className="p-0">
+                              <input type="text" value={item.codigo_embalagem || ''}
+                                onChange={e => updateRow(idx, "codigo_embalagem", e.target.value)}
+                                onPaste={e => handleSmartPaste(e, 0)}
+                                placeholder="Cód. Embalagem..."
+                                className="w-full bg-transparent border-none px-3 py-1.5 text-[10.5px] text-white font-mono font-normal focus:bg-slate-900/60 focus:outline-none uppercase" />
+                            </td>
+                            <td className="p-0">
+                              <input type="text" value={item.descricao_embalagem || ''}
+                                onChange={e => updateRow(idx, "descricao_embalagem", e.target.value)}
+                                onPaste={e => handleSmartPaste(e, 1)}
+                                placeholder="Descrição..."
+                                className="w-full bg-transparent border-none px-3 py-1.5 text-[10.5px] text-slate-300 font-mono font-normal focus:bg-slate-900/60 focus:outline-none" />
+                            </td>
                             <td className="p-0">
                               <input type="text" value={item.codigo_produto || ''}
                                 onChange={e => updateRow(idx, "codigo_produto", e.target.value)}
@@ -3184,26 +2943,24 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
                         )}
 
                         {/* Action Cell */}
-                        {subTab !== "estoque_g300" && (
-                          <td className="px-3 py-2 text-right">
-                            {item.isNew ? (
-                              <button onClick={() => removeRow(idx)} className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer" title="Cancelar">
-                                <X size={13} />
+                        <td className="px-3 py-2 text-right">
+                          {item.isNew ? (
+                            <button onClick={() => removeRow(idx)} className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer" title="Cancelar">
+                              <X size={13} />
+                            </button>
+                          ) : (
+                            user && (
+                              <button onClick={() => deleteRecord(
+                                subTab === "conserto" ? "estoque_conserto"
+                                  : subTab === "atuais" ? "embalagens_atuais" : "embalagens_chegando",
+                                item.id!
+                              )}
+                                className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer" title="Excluir">
+                                <Trash2 size={13} />
                               </button>
-                            ) : (
-                              user && (
-                                <button onClick={() => deleteRecord(
-                                  subTab === "conserto" ? "estoque_conserto"
-                                    : subTab === "atuais" ? "embalagens_atuais" : "embalagens_chegando",
-                                  item.id!
-                                )}
-                                  className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer" title="Excluir">
-                                  <Trash2 size={13} />
-                                </button>
-                              )
-                            )}
-                          </td>
-                        )}
+                            )
+                          )}
+                        </td>
                       </tr>
                     )
                   })}
@@ -3424,186 +3181,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
                   {isImporting ? <Loader2 className="animate-spin" size={16} /> : <Plus size={16} />}
                   Gravar e Atualizar Portal BR
                 </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ─── MODAL: Adicionar item BA ao Estoque G300 ─── */}
-      <AnimatePresence>
-        {showAddG300Modal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/70 backdrop-blur-sm"
-              onClick={() => setShowAddG300Modal(false)}
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative bg-[#111827] border border-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col overflow-hidden z-10"
-            >
-              {/* Header */}
-              <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">Adicionar ao Estoque G300</h2>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Selecione itens que já chegaram (com BA marcado no Cronograma)</p>
-                </div>
-                <button onClick={() => setShowAddG300Modal(false)} className="p-2 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer">
-                  <X size={16} />
-                </button>
-              </div>
-
-              {/* Search */}
-              <div className="px-6 py-3 border-b border-slate-800/60">
-                <input
-                  type="text"
-                  placeholder="Buscar por produto ou embalagem..."
-                  value={addG300Search}
-                  onChange={e => setAddG300Search(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
-                  autoFocus
-                />
-              </div>
-
-              {/* List */}
-              <div className="flex-1 overflow-y-auto">
-                {(() => {
-                  const baItems = pedidosBa.map((ba: any) => {
-                    const relRow = pedidas.find(p =>
-                      String(p.codigo || '').trim().toUpperCase() === String(ba.codigo_produto || '').trim().toUpperCase() &&
-                      String(p.codigo_embalagem || '').trim().toUpperCase() === String(ba.codigo_embalagem || '').trim().toUpperCase()
-                    )
-                    return {
-                      key: `${String(ba.codigo_produto).trim().toUpperCase()}||${String(ba.codigo_embalagem).trim().toUpperCase()}`,
-                      codigo_produto: String(ba.codigo_produto || '').trim().toUpperCase(),
-                      codigo_embalagem: String(ba.codigo_embalagem || '').trim().toUpperCase(),
-                      descricao_embalagem: relRow?.descricao_embalagem || '',
-                      modelo_produto: relRow?.modelo || relRow?.modelo_produto || '',
-                    }
-                  })
-                  // Deduplica
-                  const unique = Array.from(new Map(baItems.map((i: any) => [i.key, i])).values()) as any[]
-                  const filtered = addG300Search
-                    ? unique.filter((i: any) =>
-                        i.codigo_produto.toLowerCase().includes(addG300Search.toLowerCase()) ||
-                        i.codigo_embalagem.toLowerCase().includes(addG300Search.toLowerCase()) ||
-                        (i.descricao_embalagem || '').toLowerCase().includes(addG300Search.toLowerCase()) ||
-                        (i.modelo_produto || '').toLowerCase().includes(addG300Search.toLowerCase())
-                      )
-                    : unique
-
-                  if (!filtered.length) return (
-                    <div className="flex flex-col items-center justify-center py-12 text-slate-500">
-                      <Inbox size={28} className="mb-3 opacity-50" />
-                      <p className="text-[11px]">Nenhum item com BA encontrado</p>
-                    </div>
-                  )
-
-                  return filtered.map((item: any) => {
-                    const isSelected = selectedBaItems.has(item.key)
-                    const alreadyInG300 = estoqueG300.some((g: any) =>
-                      String(g.codigo_produto || '').trim().toUpperCase() === item.codigo_produto &&
-                      String(g.codigo_embalagem || '').trim().toUpperCase() === item.codigo_embalagem
-                    )
-                    return (
-                      <div
-                        key={item.key}
-                        onClick={() => {
-                          if (alreadyInG300) return
-                          setSelectedBaItems(prev => {
-                            const next = new Set(prev)
-                            if (next.has(item.key)) next.delete(item.key)
-                            else next.add(item.key)
-                            return next
-                          })
-                        }}
-                        className={cn(
-                          "flex items-center gap-4 px-6 py-3.5 border-b border-slate-800/40 transition-colors",
-                          alreadyInG300 ? "opacity-40 cursor-not-allowed" : "cursor-pointer hover:bg-white/[0.02]",
-                          isSelected && !alreadyInG300 && "bg-emerald-500/[0.06]"
-                        )}
-                      >
-                        <div className={cn(
-                          "w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 transition-colors",
-                          isSelected && !alreadyInG300 ? "bg-emerald-600 border-emerald-500" : "border-slate-600 bg-transparent"
-                        )}>
-                          {isSelected && !alreadyInG300 && <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5L4.5 7.5L8 3" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-mono text-slate-400">{item.codigo_produto}</span>
-                            <span className="text-[9px] text-slate-600">·</span>
-                            <span className="text-[10px] font-mono text-slate-400">{item.codigo_embalagem}</span>
-                            {alreadyInG300 && <span className="text-[9px] text-slate-500 italic">(já cadastrado)</span>}
-                          </div>
-                          <p className="text-[11px] text-slate-300 mt-0.5 truncate">{item.descricao_embalagem || '—'}</p>
-                          {item.modelo_produto && <p className="text-[9px] text-slate-500 mt-0.5">{item.modelo_produto}</p>}
-                        </div>
-                      </div>
-                    )
-                  })
-                })()}
-              </div>
-
-              {/* Footer */}
-              <div className="px-6 py-4 border-t border-slate-800 flex items-center justify-between gap-3">
-                <p className="text-[10px] text-slate-500">
-                  {selectedBaItems.size > 0 ? `${selectedBaItems.size} item(ns) selecionado(s)` : 'Selecione os itens para adicionar'}
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => setShowAddG300Modal(false)}
-                    className="px-4 py-2.5 rounded-xl text-[11px] font-semibold text-slate-400 hover:text-white bg-slate-900 border border-slate-800 hover:bg-slate-800 transition-all cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    disabled={selectedBaItems.size === 0}
-                    onClick={() => {
-                      const baItems = pedidosBa.map((ba: any) => {
-                        const relRow = pedidas.find(p =>
-                          String(p.codigo || '').trim().toUpperCase() === String(ba.codigo_produto || '').trim().toUpperCase() &&
-                          String(p.codigo_embalagem || '').trim().toUpperCase() === String(ba.codigo_embalagem || '').trim().toUpperCase()
-                        )
-                        return {
-                          key: `${String(ba.codigo_produto).trim().toUpperCase()}||${String(ba.codigo_embalagem).trim().toUpperCase()}`,
-                          codigo_produto: String(ba.codigo_produto || '').trim().toUpperCase(),
-                          codigo_embalagem: String(ba.codigo_embalagem || '').trim().toUpperCase(),
-                          descricao_embalagem: relRow?.descricao_embalagem || '',
-                          modelo_produto: relRow?.modelo || relRow?.modelo_produto || '',
-                        }
-                      })
-                      const unique = Array.from(new Map(baItems.map((i: any) => [i.key, i])).values()) as any[]
-                      const toAdd = unique.filter((i: any) => selectedBaItems.has(i.key))
-                      const newRows = toAdd.map((item: any) => ({
-                        codigo_embalagem: item.codigo_embalagem,
-                        descricao_embalagem: item.descricao_embalagem,
-                        codigo_produto: item.codigo_produto,
-                        modelo_produto: item.modelo_produto,
-                        cd: 0,
-                        status: '',
-                        isNew: true,
-                        isDirty: true,
-                      }))
-                      setEstoqueG300([...newRows, ...estoqueG300])
-                      setShowAddG300Modal(false)
-                      setSelectedBaItems(new Set())
-                    }}
-                    className={cn(
-                      "px-5 py-2.5 rounded-xl text-[11px] font-semibold uppercase tracking-widest transition-all",
-                      selectedBaItems.size > 0
-                        ? "bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-                        : "bg-slate-800 text-slate-600 cursor-not-allowed"
-                    )}
-                  >
-                    <span className="flex items-center gap-2"><Plus size={12} /> Adicionar Selecionados</span>
-                  </button>
-                </div>
               </div>
             </motion.div>
           </div>
@@ -3855,293 +3432,6 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
                   {savingBaConfirm ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
                   Confirmar Entrada & Marcar BA (NF)
                 </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ─── MOVIMENTAÇÃO MODAL (Entrada / Saída manual) ─── */}
-      <AnimatePresence>
-        {movimentacaoModalItem && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              onClick={() => { if (!savingMovimentacao) setMovimentacaoModalItem(null) }}
-              className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0, y: 10 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 10 }}
-              className="relative w-full max-w-md rounded-2xl bg-[#0D1523] p-6 shadow-2xl border border-white/[0.08] flex flex-col gap-4 text-slate-200"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className={cn("p-1.5 rounded-lg border", movimentacaoModalItem.tipo === 'ENTRADA' ? 'bg-emerald-500/10 border-emerald-500/20' : 'bg-rose-500/10 border-rose-500/20')}>
-                    {movimentacaoModalItem.tipo === 'ENTRADA'
-                      ? <ArrowUp size={15} className="text-emerald-400" />
-                      : <ArrowDown size={15} className="text-rose-400" />
-                    }
-                  </div>
-                  <div>
-                    <h3 className="text-[12px] font-semibold text-white uppercase tracking-widest">
-                      {movimentacaoModalItem.tipo === 'ENTRADA' ? 'Registrar Entrada' : 'Registrar Saída'}
-                    </h3>
-                    <p className="text-[9.5px] text-slate-500 mt-0.5 font-mono">{movimentacaoModalItem.item.codigo_produto}</p>
-                  </div>
-                </div>
-                <button onClick={() => setMovimentacaoModalItem(null)} disabled={savingMovimentacao} className="text-slate-500 hover:text-white transition-colors cursor-pointer">
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="rounded-xl bg-white/[0.03] border border-white/[0.05] p-3 space-y-1 text-[10.5px]">
-                <div className="flex justify-between border-t border-white/[0.05] pt-1.5">
-                  <span className="text-slate-500">Saldo Atual (CD)</span>
-                  <span className="font-mono text-white">{(Number(movimentacaoModalItem.item.cd) || 0).toLocaleString('pt-BR')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">Saldo Após</span>
-                  <span className={cn("font-mono font-semibold", movimentacaoModalItem.tipo === 'ENTRADA' ? 'text-emerald-400' : 'text-rose-400')}>
-                    {movimentacaoModalItem.tipo === 'ENTRADA'
-                      ? ((Number(movimentacaoModalItem.item.cd) || 0) + movimentacaoModalItem.quantidade).toLocaleString('pt-BR')
-                      : Math.max(0, (Number(movimentacaoModalItem.item.cd) || 0) - movimentacaoModalItem.quantidade).toLocaleString('pt-BR')
-                    }
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-[9.5px] font-semibold text-slate-400 uppercase tracking-widest mb-1">Quantidade</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={movimentacaoModalItem.quantidade}
-                    onChange={e => setMovimentacaoModalItem(prev => prev ? { ...prev, quantidade: Math.max(1, Number(e.target.value) || 0) } : prev)}
-                    className="w-full bg-[#111827] border border-white/[0.08] rounded-lg px-3 py-2 text-[11px] font-mono text-white focus:outline-none focus:border-blue-500/40"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[9.5px] font-semibold text-slate-400 uppercase tracking-widest mb-1">Motivo / Observação</label>
-                  <textarea
-                    rows={2}
-                    value={movimentacaoModalItem.motivo}
-                    onChange={e => setMovimentacaoModalItem(prev => prev ? { ...prev, motivo: e.target.value } : prev)}
-                    placeholder="Descreva o motivo da movimentação..."
-                    className="w-full bg-[#111827] border border-white/[0.08] rounded-lg px-3 py-2 text-[10.5px] text-slate-300 focus:outline-none focus:border-blue-500/40 resize-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-1">
-                <button
-                  onClick={() => setMovimentacaoModalItem(null)}
-                  disabled={savingMovimentacao}
-                  className="flex-1 px-4 py-2 rounded-lg text-[10px] font-semibold text-slate-400 bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.06] transition-all cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={() => handleSaveMovimentacao(movimentacaoModalItem)}
-                  disabled={savingMovimentacao || movimentacaoModalItem.quantidade <= 0}
-                  className={cn(
-                    "flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-[10px] font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer",
-                    movimentacaoModalItem.tipo === 'ENTRADA' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'
-                  )}
-                >
-                  {savingMovimentacao ? <Loader2 size={12} className="animate-spin" /> : (movimentacaoModalItem.tipo === 'ENTRADA' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
-                  Confirmar {movimentacaoModalItem.tipo}
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ─── MOVIMENTAÇÕES HISTORY MODAL ─── */}
-      <AnimatePresence>
-        {showMovimentacoesHistoryModal && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              onClick={() => setShowMovimentacoesHistoryModal(false)}
-              className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm"
-            />
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0, y: 10 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 10 }}
-              className="relative w-full max-w-4xl rounded-2xl bg-[#0D1523] shadow-2xl border border-white/[0.08] flex flex-col max-h-[85vh] text-slate-200"
-            >
-              <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.06]">
-                <div className="flex items-center gap-2">
-                  <History size={16} className="text-violet-400" />
-                  <h3 className="text-[12px] font-semibold text-white uppercase tracking-widest">Histórico de Movimentações</h3>
-                  <span className="text-[9.5px] text-slate-500 ml-2">{movimentacoesEmbalagens.length} registro(s)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {user && (
-                    <button
-                      onClick={() => { setShowAddMovForm(v => !v); setAddMovCodigo(''); setAddMovTipo('ENTRADA'); setAddMovQty(1); setAddMovMotivo('') }}
-                      className={cn(
-                        "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-semibold transition-all cursor-pointer border",
-                        showAddMovForm
-                          ? "bg-white/[0.06] border-white/[0.1] text-slate-300"
-                          : "bg-violet-600/80 hover:bg-violet-600 border-violet-500/30 text-white"
-                      )}
-                    >
-                      <Plus size={11} /> Nova Movimentação
-                    </button>
-                  )}
-                  <button onClick={() => { setShowMovimentacoesHistoryModal(false); setShowAddMovForm(false) }} className="text-slate-500 hover:text-white transition-colors cursor-pointer">
-                    <X size={16} />
-                  </button>
-                </div>
-              </div>
-
-              {/* ─── Inline Nova Movimentação Form ─── */}
-              <AnimatePresence>
-                {showAddMovForm && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden border-b border-white/[0.06]"
-                  >
-                    <div className="px-6 py-4 bg-white/[0.02] space-y-3">
-                      <p className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-widest">Registrar Movimentação Manual</p>
-                      <div className="grid grid-cols-2 gap-3">
-                        {/* Produto input */}
-                        <div className="col-span-2 sm:col-span-1">
-                          <label className="block text-[9px] text-slate-500 uppercase tracking-widest mb-1">Código do Produto</label>
-                          <input
-                            type="text"
-                            list="g300-skus-list"
-                            value={addMovCodigo}
-                            onChange={e => setAddMovCodigo(e.target.value.toUpperCase())}
-                            placeholder="Digite ou selecione o código..."
-                            className="w-full bg-[#111827] border border-white/[0.08] rounded-lg px-3 py-2 text-[10.5px] font-mono text-white focus:outline-none focus:border-violet-500/40 uppercase"
-                          />
-                          <datalist id="g300-skus-list">
-                            {Array.from(new Set(estoqueG300.map(r => r.codigo_produto).filter(Boolean))).map(c => (
-                              <option key={String(c)} value={String(c)} />
-                            ))}
-                          </datalist>
-                        </div>
-                        {/* Tipo toggle */}
-                        <div>
-                          <label className="block text-[9px] text-slate-500 uppercase tracking-widest mb-1">Tipo</label>
-                          <div className="flex rounded-lg overflow-hidden border border-white/[0.08]">
-                            <button
-                              onClick={() => setAddMovTipo('ENTRADA')}
-                              className={cn("flex-1 py-2 text-[10px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1",
-                                addMovTipo === 'ENTRADA' ? "bg-emerald-600 text-white" : "bg-[#111827] text-slate-500 hover:text-slate-300")}
-                            >
-                              <ArrowUp size={10} /> Entrada
-                            </button>
-                            <button
-                              onClick={() => setAddMovTipo('SAÍDA')}
-                              className={cn("flex-1 py-2 text-[10px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1",
-                                addMovTipo === 'SAÍDA' ? "bg-rose-600 text-white" : "bg-[#111827] text-slate-500 hover:text-slate-300")}
-                            >
-                              <ArrowDown size={10} /> Saída
-                            </button>
-                          </div>
-                        </div>
-                        {/* Quantidade */}
-                        <div>
-                          <label className="block text-[9px] text-slate-500 uppercase tracking-widest mb-1">Quantidade</label>
-                          <input
-                            type="number" min={1} value={addMovQty}
-                            onChange={e => setAddMovQty(Math.max(1, Number(e.target.value) || 0))}
-                            className="w-full bg-[#111827] border border-white/[0.08] rounded-lg px-3 py-2 text-[10.5px] font-mono text-white focus:outline-none focus:border-violet-500/40"
-                          />
-                        </div>
-                        {/* Motivo */}
-                        <div className="col-span-2">
-                          <label className="block text-[9px] text-slate-500 uppercase tracking-widest mb-1">Motivo / Observação</label>
-                          <input
-                            type="text" value={addMovMotivo}
-                            onChange={e => setAddMovMotivo(e.target.value)}
-                            placeholder="Ex: Ajuste de inventário, devolução..."
-                            className="w-full bg-[#111827] border border-white/[0.08] rounded-lg px-3 py-2 text-[10.5px] text-slate-300 focus:outline-none focus:border-violet-500/40"
-                          />
-                        </div>
-                      </div>
-                      <div className="flex justify-end gap-2 pt-1">
-                        <button
-                          onClick={() => setShowAddMovForm(false)}
-                          className="px-4 py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.06] transition-all cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          disabled={!addMovCodigo.trim() || addMovQty <= 0 || savingMovimentacao}
-                          onClick={async () => {
-                            if (!addMovCodigo.trim()) return
-                            await handleSaveMovimentacao({ codigoProduto: addMovCodigo.trim(), tipo: addMovTipo, quantidade: addMovQty, motivo: addMovMotivo })
-                            setShowAddMovForm(false)
-                            setAddMovCodigo('')
-                            setAddMovQty(1)
-                            setAddMovMotivo('')
-                          }}
-                          className={cn(
-                            "flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[10px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer",
-                            addMovTipo === 'ENTRADA' ? "bg-emerald-600 hover:bg-emerald-500" : "bg-rose-600 hover:bg-rose-500"
-                          )}
-                        >
-                          {savingMovimentacao ? <Loader2 size={11} className="animate-spin" /> : (addMovTipo === 'ENTRADA' ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
-                          Confirmar {addMovTipo}
-                        </button>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <div className="overflow-y-auto flex-1">
-                {movimentacoesEmbalagens.length === 0 ? (
-                  <div className="px-8 py-16 text-center text-slate-600">
-                    <ClipboardList size={24} className="mx-auto mb-3" />
-                    <p className="text-[11px]">Nenhuma movimentação registrada ainda.</p>
-                    <p className="text-[9.5px] mt-1 text-slate-700">As entradas via BA e movimentos manuais aparecerão aqui.</p>
-                  </div>
-                ) : (
-                  <table className="w-full text-left border-collapse">
-                    <thead className="sticky top-0 z-10">
-                      <tr className="border-b border-white/[0.04] bg-[#0a1120]">
-                        <th className="px-3 py-2 text-[9px] font-semibold text-slate-400 uppercase tracking-widest">Data</th>
-                        <th className="px-3 py-2 text-[9px] font-semibold text-slate-400 uppercase tracking-widest w-[80px]">Tipo</th>
-                        <th className="px-3 py-2 text-[9px] font-semibold text-slate-400 uppercase tracking-widest">Cód. Produto</th>
-                        <th className="px-3 py-2 text-[9px] font-semibold text-slate-400 uppercase tracking-widest text-center w-[70px]">Qtd</th>
-                        <th className="px-3 py-2 text-[9px] font-semibold text-slate-400 uppercase tracking-widest">Motivo</th>
-                        <th className="px-3 py-2 text-[9px] font-semibold text-slate-400 uppercase tracking-widest">Usuário</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.03]">
-                      {movimentacoesEmbalagens.map((mov: any, i: number) => (
-                        <tr key={mov.id || i} className="hover:bg-white/[0.015] transition-colors">
-                          <td className="px-3 py-1.5 text-[10px] font-mono text-slate-400 whitespace-nowrap">
-                            {mov.data ? new Date(mov.data).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—'}
-                          </td>
-                          <td className="px-3 py-1.5">
-                            <span className={cn(
-                              "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold",
-                              mov.tipo === 'ENTRADA' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'
-                            )}>
-                              {mov.tipo === 'ENTRADA' ? <ArrowUp size={9} /> : <ArrowDown size={9} />}
-                              {mov.tipo}
-                            </span>
-                          </td>
-                          <td className="px-3 py-1.5 font-mono text-[10px] text-blue-300">{mov.codigo_produto || '—'}</td>
-                          <td className="px-3 py-1.5 text-center font-mono text-[10.5px] font-semibold text-white">{(mov.quantidade || 0).toLocaleString('pt-BR')}</td>
-                          <td className="px-3 py-1.5 text-[10px] text-slate-500 max-w-[240px] truncate">{mov.motivo || '—'}</td>
-                          <td className="px-3 py-1.5 text-[9.5px] text-slate-600 truncate">{mov.usuario || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
               </div>
             </motion.div>
           </div>

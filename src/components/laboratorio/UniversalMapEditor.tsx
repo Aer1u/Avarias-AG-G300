@@ -73,6 +73,7 @@ import {
   generateUniqueObjectCode,
   sanitizeWorkspaceObjects,
 } from "@/lib/wmsRepository"
+import { findSystemByRef, getSystemsLinkedToObject } from "@/lib/systemVisuals"
 
 // ── Dados Iniciais: Hierarquia Configurável ───────────────────
 const INITIAL_HIERARCHY: HierarchyLevel[] = [
@@ -352,6 +353,10 @@ export interface UniversalMapEditorProps {
   workspaceOwnerEmail?: string
   /** Flag de admin (para autorização no service) */
   workspaceIsAdmin?: boolean
+  /** Sistema pré-selecionado via URL (?system=...) */
+  initialSystemId?: string | null
+  /** Objeto/posição pré-selecionado via URL (?object=...) */
+  initialObjectId?: string | null
   /** Modo somente leitura para visualizadores (bloqueia edições e salvamentos) */
   readOnly?: boolean
   /** Indica se o usuário atual possui permissão para ativar o Modo Edição */
@@ -372,6 +377,8 @@ export default function UniversalMapEditor({
   workspaceName,
   workspaceOwnerEmail,
   workspaceIsAdmin = false,
+  initialSystemId = null,
+  initialObjectId = null,
   readOnly = false,
   canEnableEditMode = false,
   onEnableEditMode,
@@ -396,6 +403,7 @@ export default function UniversalMapEditor({
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hasHydratedRef = useRef(false)
   const skipNextAutoSaveRef = useRef(false)
+  const flushDriveDraftRef = useRef<(() => Promise<boolean>) | null>(null)
 
   // Nomenclaturas Universais de Dimensões (Configuração por organização)
   const [levelsConfig, setLevelsConfig] = useState<DimensionConfig>(DEFAULT_G300_LEVELS_CONFIG)
@@ -511,9 +519,96 @@ export default function UniversalMapEditor({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [objects, levelsConfig, depthConfig, modelDefaults, workspaceId, workspaceOwnerEmail, workspaceIsAdmin, readOnly])
 
+  // ── Workspace: commit explícito de objeto (Drive-In / Canal) + persistência imediata ──
+  const handleCommitObjectAndSave = useCallback(
+    async (
+      objectId: string,
+      updater: (currentObj: MapObject) => MapObject
+    ): Promise<{ success: boolean; error?: string }> => {
+      if (readOnly) return { success: false, error: "Modo somente leitura." }
+
+      let found = false
+      const nextObjects = objects.map((obj) => {
+        if (obj.id !== objectId) return obj
+        found = true
+        return updater(obj)
+      })
+      if (!found) {
+        return { success: false, error: "Objeto não encontrado no mapa." }
+      }
+
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
+
+      // Evita que o auto-save dispare novamente logo após o commit explícito
+      skipNextAutoSaveRef.current = true
+      setObjects(nextObjects)
+
+      if (!workspaceId || !workspaceOwnerEmail) {
+        setSaveStatus("saved")
+        setTimeout(() => setSaveStatus("idle"), 2000)
+        return { success: true }
+      }
+
+      setSaveStatus("saving")
+      try {
+        const payload = JSON.stringify({
+          version: 2,
+          objects: sanitizeWorkspaceObjects(nextObjects, workspaceId),
+          levelsConfig,
+          depthConfig,
+          modelDefaults,
+        })
+        const { workspacesService } = await import("@/lib/workspacesService")
+        const result = await workspacesService.saveMapDataAsync(
+          workspaceId,
+          payload,
+          nextObjects.length,
+          workspaceOwnerEmail,
+          workspaceIsAdmin
+        )
+        if (result.success) {
+          setSaveStatus("saved")
+          setEditorNotice(null)
+          onWorkspaceSaved?.(nextObjects.length)
+          setTimeout(() => setSaveStatus("idle"), 2500)
+          return { success: true }
+        }
+        setSaveStatus("error")
+        if (result.error) setEditorNotice(result.error)
+        setTimeout(() => setSaveStatus("idle"), 4000)
+        return { success: false, error: result.error || "Erro ao salvar no servidor." }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Erro ao salvar no servidor."
+        setSaveStatus("error")
+        setEditorNotice(msg)
+        setTimeout(() => setSaveStatus("idle"), 4000)
+        return { success: false, error: msg }
+      }
+    },
+    [
+      readOnly,
+      objects,
+      setObjects,
+      workspaceId,
+      workspaceOwnerEmail,
+      levelsConfig,
+      depthConfig,
+      modelDefaults,
+      workspaceIsAdmin,
+      onWorkspaceSaved,
+    ]
+  )
+
   // ── Workspace: salvar imediatamente (Ctrl+S / botão manual) ──
   const handleManualSave = useCallback(() => {
     if (readOnly) return
+    if (flushDriveDraftRef.current) {
+      void flushDriveDraftRef.current()
+      return
+    }
     if (!workspaceId || !workspaceOwnerEmail) return
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current) // Cancela debounce pendente
     setSaveStatus("saving")
@@ -658,14 +753,13 @@ export default function UniversalMapEditor({
 
   // Sistemas de Saldo & Mapeamento Aberto (identificação visual 2D/3D + filtro)
   const { systems, updateSystem } = useSystemStore(workspaceId)
-  const [activeSystemFilterId, setActiveSystemFilterId] = useState<string | null>(null)
-  const effectiveSystemFilterId = useMemo(
-    () =>
-      activeSystemFilterId && systems.some((s) => s.id === activeSystemFilterId)
-        ? activeSystemFilterId
-        : null,
-    [activeSystemFilterId, systems]
+  const [activeSystemFilterId, setActiveSystemFilterId] = useState<string | null>(
+    initialSystemId || null
   )
+  const effectiveSystemFilterId = useMemo(() => {
+    if (!activeSystemFilterId) return null
+    return findSystemByRef(activeSystemFilterId, systems)?.id || null
+  }, [activeSystemFilterId, systems])
 
   const handleExportExcel = useCallback(
     async (mode: "all" | "selection" = "all") => {
@@ -1028,6 +1122,38 @@ export default function UniversalMapEditor({
       handleSelectAndLocate(found)
     }
   }, [objects, handleSelectAndLocate])
+
+  const appliedInitialFocusRef = useRef<string | null>(null)
+  useEffect(() => {
+    const focusKey = `${workspaceId || ""}:${initialSystemId || ""}:${initialObjectId || ""}`
+    if (!initialSystemId && !initialObjectId) return
+    if (appliedInitialFocusRef.current === focusKey) return
+    if (objects.length === 0) return
+
+    const matchedSystem = initialSystemId ? findSystemByRef(initialSystemId, systems) : undefined
+    if (initialSystemId && systems.length > 0 && !matchedSystem) return
+
+    const targetObj = initialObjectId
+      ? objects.find((o) => o.id === initialObjectId)
+      : matchedSystem
+      ? objects.find((o) =>
+          getSystemsLinkedToObject(o, systems).some((s) => s.id === matchedSystem.id)
+        )
+      : undefined
+
+    if (!targetObj) {
+      if (matchedSystem) {
+        appliedInitialFocusRef.current = focusKey
+      }
+      return
+    }
+
+    appliedInitialFocusRef.current = focusKey
+    const timer = setTimeout(() => {
+      handleSelectAndLocate(targetObj)
+    }, 180)
+    return () => clearTimeout(timer)
+  }, [workspaceId, initialSystemId, initialObjectId, objects, systems, handleSelectAndLocate])
 
   // ── Criar Novo Piso / Apoio ──────────────────────────────────
   const handleCreateFloor = useCallback(
@@ -2037,6 +2163,8 @@ export default function UniversalMapEditor({
                 onSaveAsModelDefault={handleSaveAsModelDefault}
                 onOpenResourceEngine={() => setIsResourceEngineOpen(true)}
                 workspaceId={workspaceId}
+                onCommitObjectAndSave={handleCommitObjectAndSave}
+                flushDriveDraftRef={flushDriveDraftRef}
               />
             </div>
           </div>

@@ -1,8 +1,8 @@
 "use client"
 
 import dynamic from "next/dynamic"
-import { useEffect, useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { Suspense, useEffect, useState } from "react"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Map, Lock, Loader2 } from "lucide-react"
 import { useIAM } from "@/providers/IAMProvider"
 import { workspacesService, canUserEditWorkspace, type WorkspaceMap } from "@/lib/workspacesService"
@@ -22,18 +22,21 @@ const UniversalMapEditor = dynamic(
   }
 )
 
-export default function WorkspaceEditorPage() {
+function WorkspaceEditorContent() {
   const params = useParams()
   const router = useRouter()
-  const { userEmail, isAuthenticated, isAdminForWorkspace } = useIAM()
+  const searchParams = useSearchParams()
+  const { userEmail, isAuthenticated, loading: iamLoading, isAdminForWorkspace } = useIAM()
 
   const workspaceId = typeof params?.id === "string" ? params.id : ""
+  const initialSystemId = searchParams.get("system")
+  const initialObjectId = searchParams.get("object")
   const isAdmin = isAdminForWorkspace(workspaceId)
 
   const [workspace, setWorkspace] = useState<WorkspaceMap | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
-  
+
   // O padrão é SEMPRE entrar como Visualizador (leitura).
   // Editores autorizados/donos precisam clicar conscientemente para habilitar o Modo Edição.
   const [isEditMode, setIsEditMode] = useState(false)
@@ -80,6 +83,15 @@ export default function WorkspaceEditorPage() {
   }, [workspaceId])
 
   // ── Estados de carregamento / não autenticado ──────────────────
+  if (iamLoading || loading) {
+    return (
+      <div className="min-h-screen w-full bg-[#080d18] flex items-center justify-center text-slate-400 text-xs font-light gap-2">
+        <Loader2 size={15} className="animate-spin text-emerald-400" />
+        <span>Carregando workspace...</span>
+      </div>
+    )
+  }
+
   if (!isAuthenticated || !userEmail) {
     return (
       <div
@@ -97,15 +109,6 @@ export default function WorkspaceEditorPage() {
         >
           Voltar aos Workspaces
         </button>
-      </div>
-    )
-  }
-
-  if (loading) {
-    return (
-      <div className="min-h-screen w-full bg-[#080d18] flex items-center justify-center text-slate-400 text-xs font-light gap-2">
-        <Loader2 size={15} className="animate-spin text-emerald-400" />
-        <span>Carregando workspace...</span>
       </div>
     )
   }
@@ -141,6 +144,8 @@ export default function WorkspaceEditorPage() {
         workspaceName={workspace.name}
         workspaceOwnerEmail={userEmail || undefined}
         workspaceIsAdmin={isAdmin}
+        initialSystemId={initialSystemId}
+        initialObjectId={initialObjectId}
         readOnly={isReadOnly}
         canEnableEditMode={hasEditPermission}
         onEnableEditMode={() => setIsEditMode(true)}
@@ -153,5 +158,20 @@ export default function WorkspaceEditorPage() {
         }}
       />
     </div>
+  )
+}
+
+export default function WorkspaceEditorPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen w-full bg-[#080d18] flex items-center justify-center text-slate-400 text-xs font-light gap-2">
+          <Loader2 size={15} className="animate-spin text-emerald-400" />
+          <span>Carregando workspace...</span>
+        </div>
+      }
+    >
+      <WorkspaceEditorContent />
+    </Suspense>
   )
 }

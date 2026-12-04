@@ -1507,7 +1507,6 @@ function DashboardPage() {
   const [importTextBA, setImportTextBA] = useState("")
   const [isImportingBA, setIsImportingBA] = useState(false)
   const [baRawList, setBaRawList] = useState<any[]>([])
-  const [baSearch, setBaSearch] = useState("")
 
   const handleExportAjustes = () => {
     try {
@@ -4500,7 +4499,7 @@ function DashboardPage() {
                             )}
 
                             {/* Importar BA (BA30001V9601) */}
-                            {(topTab === 'confrontos' || topTab === 'estoque_ba') && (
+                            {topTab === 'confrontos' && (
                               <button
                                 onClick={() => {
                                   setShowAjustesMenu(false)
@@ -4846,12 +4845,9 @@ function DashboardPage() {
               {topTab === "estoque_ba" && (
                 <EstoqueBATab
                   baRawList={baRawList}
-                  effectiveData={effectiveData}
-                  baSearch={baSearch}
-                  setBaSearch={setBaSearch}
-                  fmtNum={fmtNum}
-                  user={user}
-                  onOpenImportModal={() => setModalImportBAOpen(true)}
+                  loading={loading}
+                  onRefresh={fetchData}
+                  onOpenImportBA={() => setModalImportBAOpen(true)}
                 />
               )}
 
