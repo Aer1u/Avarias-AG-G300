@@ -706,29 +706,29 @@ export default function ViewerNavigationSidebar({
   }
 
   return (
-    <div className="flex flex-col h-full w-full bg-slate-900 border-r border-slate-800 select-none overflow-hidden text-slate-100">
+    <div className="flex flex-col h-full w-full bg-[#0a101d] select-none overflow-hidden text-slate-200 font-light">
       {/* Header do Painel */}
-      <div className="p-3 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between">
+      <div className="px-3.5 py-2.5 border-b border-white/[0.06] bg-[#080d18]/80 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-lg bg-indigo-950 border border-indigo-700/60 flex items-center justify-center text-indigo-400">
+          <div className="w-6 h-6 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
             <Layers size={13} />
           </div>
-          <span className="text-xs font-bold text-white uppercase tracking-wider">
+          <span className="text-[12px] font-normal text-white tracking-tight">
             Navegador Espacial
           </span>
         </div>
-        <span className="text-[10px] text-indigo-400 font-bold bg-indigo-950/70 px-2 py-0.5 rounded-full border border-indigo-800/50">
+        <span className="text-[10px] text-emerald-300 font-normal bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
           Leitura
         </span>
       </div>
 
       {/* Abas: Sistema (Mini-Dashboard) ↔ Estrutura ↔ Inspeção */}
-      <div className="flex border-b border-slate-800 bg-slate-950 shrink-0">
+      <div className="flex border-b border-white/[0.06] bg-[#080d18]/60 shrink-0">
         <button
           onClick={() => setActiveTab("system")}
-          className={`flex-1 py-2 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border-b-2 ${
+          className={`flex-1 py-2 text-[11px] font-normal flex items-center justify-center gap-1.5 transition-colors border-b-2 cursor-pointer ${
             activeTab === "system"
-              ? "border-emerald-500 text-emerald-400 bg-slate-900/70"
+              ? "border-emerald-400 text-emerald-300 bg-white/[0.03]"
               : "border-transparent text-slate-500 hover:text-slate-300"
           }`}
         >
@@ -738,21 +738,21 @@ export default function ViewerNavigationSidebar({
 
         <button
           onClick={() => setActiveTab("tree")}
-          className={`flex-1 py-2 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border-b-2 ${
+          className={`flex-1 py-2 text-[11px] font-normal flex items-center justify-center gap-1.5 transition-colors border-b-2 cursor-pointer ${
             activeTab === "tree"
-              ? "border-blue-500 text-blue-400 bg-slate-900/60"
+              ? "border-sky-400 text-sky-300 bg-white/[0.03]"
               : "border-transparent text-slate-500 hover:text-slate-300"
           }`}
         >
           <Layers size={12} />
-          <span>Estrutura ({objects.length})</span>
+          <span className="tabular-nums">Estrutura ({objects.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab("details")}
-          className={`flex-1 py-2 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border-b-2 ${
+          className={`flex-1 py-2 text-[11px] font-normal flex items-center justify-center gap-1.5 transition-colors border-b-2 cursor-pointer ${
             activeTab === "details"
-              ? "border-amber-500 text-amber-400 bg-slate-900/60"
+              ? "border-emerald-400 text-emerald-300 bg-white/[0.03]"
               : "border-transparent text-slate-500 hover:text-slate-300"
           }`}
         >
@@ -767,7 +767,7 @@ export default function ViewerNavigationSidebar({
           <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
             {/* Indicador informativo do sistema selecionado na barra superior */}
             {systems.length > 0 && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/75 border border-slate-800/90">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.025] border border-white/[0.06]">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -775,7 +775,7 @@ export default function ViewerNavigationSidebar({
                       backgroundColor: systemDashboard.activeSystem?.color || "#10b981",
                     }}
                   />
-                  <span className="text-[11px] font-semibold text-white truncate">
+                  <span className="text-[11px] font-normal text-white truncate">
                     {systemDashboard.activeSystem
                       ? systemDashboard.activeSystem.name
                       : `Todos os Sistemas (${systems.length})`}

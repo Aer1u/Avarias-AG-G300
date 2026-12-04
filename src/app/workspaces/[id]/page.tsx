@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic"
 import { useEffect, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { Map, Lock } from "lucide-react"
+import { Map, Lock, Loader2 } from "lucide-react"
 import { useIAM } from "@/providers/IAMProvider"
 import { workspacesService, canUserEditWorkspace, type WorkspaceMap } from "@/lib/workspacesService"
 import { GlobalAdminBar } from "@/components/IAM/GlobalAdminBar"
@@ -14,9 +14,9 @@ const UniversalMapEditor = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex-1 flex items-center justify-center text-slate-600 text-sm gap-2">
-        <span className="animate-spin">⏳</span>
-        Carregando editor de mapeamento...
+      <div className="flex-1 flex items-center justify-center bg-[#080d18] text-slate-400 text-xs font-light gap-2">
+        <Loader2 size={14} className="animate-spin text-emerald-400" />
+        <span>Carregando editor de mapeamento...</span>
       </div>
     ),
   }
@@ -82,14 +82,20 @@ export default function WorkspaceEditorPage() {
   // ── Estados de carregamento / não autenticado ──────────────────
   if (!isAuthenticated || !userEmail) {
     return (
-      <div className="min-h-screen w-full bg-slate-950 flex flex-col items-center justify-center gap-4 text-slate-400">
-        <Lock size={36} className="text-amber-500" />
-        <p className="text-sm">Você precisa estar autenticado para acessar este workspace.</p>
+      <div
+        className="min-h-screen w-full bg-[#080d18] flex flex-col items-center justify-center gap-4 text-slate-400 font-light"
+        style={{
+          backgroundImage:
+            "radial-gradient(ellipse 80% 35% at 50% -10%, rgba(16,185,129,0.07), rgba(56,189,248,0.05) 45%, transparent 75%)",
+        }}
+      >
+        <Lock size={32} className="text-emerald-400/80" />
+        <p className="text-sm font-light">Você precisa estar autenticado para acessar este workspace.</p>
         <button
           onClick={() => router.push("/workspaces")}
-          className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 transition-colors"
+          className="px-4 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs font-normal text-slate-200 transition-colors cursor-pointer"
         >
-          ← Voltar aos Workspaces
+          Voltar aos Workspaces
         </button>
       </div>
     )
@@ -97,22 +103,23 @@ export default function WorkspaceEditorPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen w-full bg-slate-950 flex items-center justify-center text-slate-500 text-sm gap-2">
-        <span className="animate-spin">⏳</span> Carregando workspace...
+      <div className="min-h-screen w-full bg-[#080d18] flex items-center justify-center text-slate-400 text-xs font-light gap-2">
+        <Loader2 size={15} className="animate-spin text-emerald-400" />
+        <span>Carregando workspace...</span>
       </div>
     )
   }
 
   if (notFound || !workspace) {
     return (
-      <div className="min-h-screen w-full bg-slate-950 flex flex-col items-center justify-center gap-4 text-slate-400">
-        <Map size={36} className="text-slate-600" />
-        <p className="text-sm">Workspace não encontrado.</p>
+      <div className="min-h-screen w-full bg-[#080d18] flex flex-col items-center justify-center gap-4 text-slate-400 font-light">
+        <Map size={32} className="text-slate-600" />
+        <p className="text-sm font-light">Workspace não encontrado.</p>
         <button
           onClick={() => router.push("/workspaces")}
-          className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 transition-colors"
+          className="px-4 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs font-normal text-slate-200 transition-colors cursor-pointer"
         >
-          ← Voltar aos Workspaces
+          Voltar aos Workspaces
         </button>
       </div>
     )
@@ -125,7 +132,7 @@ export default function WorkspaceEditorPage() {
   const isReadOnly = !hasEditPermission || !isEditMode
 
   return (
-    <div className="h-screen w-full bg-slate-950 text-slate-100 flex flex-col">
+    <div className="h-screen w-full bg-[#080d18] text-slate-200 font-light flex flex-col">
       <GlobalAdminBar currentWorkspaceId={workspaceId} />
 
       {/* Editor — barra superior unificada + motor espacial (readOnly quando visualizador) */}

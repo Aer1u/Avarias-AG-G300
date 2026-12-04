@@ -224,20 +224,20 @@ export default function MapToolbar({
         : null
 
     return (
-      <header className="h-11 bg-slate-900 border-b border-slate-800/80 px-3 sm:px-4 flex items-center justify-between text-slate-100 select-none shrink-0 gap-2 relative z-30">
+      <header className="h-12 bg-[#080d18]/90 backdrop-blur-md border-b border-white/[0.06] px-3 sm:px-6 flex items-center justify-between text-slate-200 select-none shrink-0 gap-2 relative z-30">
         {/* Esquerda: Voltar aos Workspaces + Seletor de Câmera + Seletor Sistemas no Mapa */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           {onBackToWorkspaces && (
             <>
               <button
                 type="button"
                 onClick={onBackToWorkspaces}
-                className="flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors text-xs cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 -ml-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors text-xs font-normal cursor-pointer shrink-0"
               >
                 <ArrowLeft size={14} />
                 <span>Workspaces</span>
               </button>
-              <div className="h-4 w-px bg-slate-800 shrink-0" />
+              <div className="h-4 w-px bg-white/[0.08] shrink-0" />
             </>
           )}
           <div ref={cameraMenuRef} className="relative">
@@ -248,14 +248,14 @@ export default function MapToolbar({
                 setIsSystemMenuOpen(false)
                 setIsMoreMenuOpen(false)
               }}
-              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors cursor-pointer ${
                 isCameraMenuOpen
-                  ? "bg-slate-800 border-sky-500/70 text-white shadow-lg"
-                  : "bg-slate-950/90 hover:bg-slate-800 border-slate-700/80 text-slate-200"
+                  ? "bg-white/[0.07] border-sky-500/40 text-white"
+                  : "bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-slate-200"
               }`}
               title="Alterar modo de câmera"
             >
-              <Camera size={15} className="text-sky-400 shrink-0" />
+              <Camera size={14} className="text-sky-400 shrink-0" />
               <span>{activeCamera.label}</span>
               <ChevronDown
                 size={13}
@@ -266,8 +266,8 @@ export default function MapToolbar({
             </button>
 
             {isCameraMenuOpen && (
-              <div className="absolute left-0 top-full mt-1.5 w-64 bg-slate-900 border border-slate-700/90 rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
-                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="absolute left-0 top-full mt-1.5 w-64 bg-[#0c121e] border border-white/[0.08] rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
+                <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-slate-400">
                   Modos de Câmera
                 </div>
                 <div className="space-y-0.5 mt-0.5">
@@ -283,16 +283,16 @@ export default function MapToolbar({
                         }}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                           isSelected
-                            ? "bg-slate-800/95 border border-slate-600/80 text-white"
-                            : "hover:bg-slate-800/60 border border-transparent text-slate-300"
+                            ? "bg-white/[0.07] border border-white/[0.1] text-white"
+                            : "hover:bg-white/[0.04] border border-transparent text-slate-300"
                         }`}
                       >
                         {renderCameraModeIcon(cam.icon)}
                         <div className="flex-1 min-w-0">
-                          <div className="text-xs font-semibold leading-tight">
+                          <div className="text-xs font-normal leading-tight">
                             {cam.label}
                           </div>
-                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                          <div className="text-[10px] font-light text-slate-400 truncate mt-0.5">
                             {cam.description}
                           </div>
                         </div>
@@ -318,17 +318,17 @@ export default function MapToolbar({
                 style={
                   activeSystem
                     ? {
-                        backgroundColor: `${activeSystem.color}24`,
-                        borderColor: activeSystem.color,
+                        backgroundColor: `${activeSystem.color}20`,
+                        borderColor: `${activeSystem.color}66`,
                       }
                     : undefined
                 }
-                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors cursor-pointer ${
                   activeSystem
-                    ? "text-white shadow-md"
+                    ? "text-white"
                     : isSystemMenuOpen
-                    ? "bg-slate-800 border-amber-500/70 text-white shadow-lg"
-                    : "bg-slate-950/90 hover:bg-slate-800 border-slate-700/80 text-slate-200"
+                    ? "bg-white/[0.07] border-emerald-500/40 text-white"
+                    : "bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-slate-200"
                 }`}
                 title="Selecionar sistema no mapa"
               >
@@ -339,16 +339,16 @@ export default function MapToolbar({
                       style={{ backgroundColor: activeSystem.color }}
                     />
                     <span>{activeSystem.icon}</span>
-                    <span className="font-mono font-bold">{activeSystem.code}</span>
-                    <span className="hidden sm:inline truncate max-w-[110px] text-slate-200 font-normal">
+                    <span className="font-mono font-medium">{activeSystem.code}</span>
+                    <span className="hidden sm:inline truncate max-w-[110px] text-slate-200 font-light">
                       {activeSystem.name}
                     </span>
                   </>
                 ) : (
                   <>
-                    <Layers size={14} className="text-amber-400 shrink-0" />
+                    <Layers size={14} className="text-emerald-400 shrink-0" />
                     <span>Sistemas no Mapa</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                    <span className="text-[10px] font-mono px-1.5 py-px rounded bg-white/[0.05] text-slate-300 tabular-nums">
                       {systems.length}
                     </span>
                   </>
@@ -362,8 +362,8 @@ export default function MapToolbar({
               </button>
 
               {isSystemMenuOpen && (
-                <div className="absolute left-0 top-full mt-1.5 w-80 max-h-96 overflow-y-auto custom-scrollbar bg-slate-900 border border-slate-700/90 rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
-                  <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="absolute left-0 top-full mt-1.5 w-80 max-h-96 overflow-y-auto custom-scrollbar bg-[#0c121e] border border-white/[0.08] rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
+                  <div className="px-2 py-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-slate-400">
                     <span>Sistemas no Mapa</span>
                     {activeSystem && (
                       <button
@@ -372,7 +372,7 @@ export default function MapToolbar({
                           onSelectSystemFilter(null)
                           setIsSystemMenuOpen(false)
                         }}
-                        className="text-sky-400 hover:text-sky-300 font-semibold normal-case cursor-pointer"
+                        className="text-sky-400 hover:text-sky-300 font-normal normal-case cursor-pointer"
                       >
                         Mostrar todos
                       </button>
@@ -388,8 +388,8 @@ export default function MapToolbar({
                       }}
                       className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
                         !activeSystemFilterId
-                          ? "bg-slate-800/95 border border-slate-600/80 text-white font-semibold"
-                          : "hover:bg-slate-800/60 border border-transparent text-slate-300"
+                          ? "bg-white/[0.07] border border-white/[0.1] text-white font-normal"
+                          : "hover:bg-white/[0.04] border border-transparent text-slate-300 font-light"
                       }`}
                     >
                       <span className="flex items-center gap-2">
@@ -399,7 +399,7 @@ export default function MapToolbar({
                       {!activeSystemFilterId && <Check size={14} className="text-sky-400 shrink-0" />}
                     </button>
 
-                    <div className="my-1 border-t border-slate-800" />
+                    <div className="my-1 border-t border-white/[0.06]" />
 
                     {systems.map((sys) => {
                       const isSelected = activeSystemFilterId === sys.id
@@ -416,15 +416,15 @@ export default function MapToolbar({
                           style={
                             isSelected
                               ? {
-                                  backgroundColor: `${sys.color}22`,
-                                  borderColor: sys.color,
+                                  backgroundColor: `${sys.color}20`,
+                                  borderColor: `${sys.color}66`,
                                 }
                               : undefined
                           }
                           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors border cursor-pointer ${
                             isSelected
                               ? "text-white"
-                              : "hover:bg-slate-800/60 border-transparent text-slate-300"
+                              : "hover:bg-white/[0.04] border-transparent text-slate-300"
                           }`}
                         >
                           <span
@@ -434,19 +434,19 @@ export default function MapToolbar({
                           <span className="text-sm shrink-0">{sys.icon}</span>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-mono font-bold text-white">
+                              <span className="text-xs font-mono font-medium text-white">
                                 {sys.code}
                               </span>
-                              <span className="text-xs font-medium text-slate-200 truncate">
+                              <span className="text-xs font-normal text-slate-200 truncate">
                                 {sys.name}
                               </span>
                             </div>
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-400">
+                            <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-light text-slate-400">
                               <span
-                                className={`px-1 rounded border font-mono ${
+                                className={`px-1 rounded font-mono ${
                                   isLivre
-                                    ? "bg-emerald-950/60 border-emerald-700/50 text-emerald-300"
-                                    : "bg-blue-950/60 border-blue-800/50 text-blue-300"
+                                    ? "bg-emerald-500/15 text-emerald-300"
+                                    : "bg-sky-500/15 text-sky-300"
                                 }`}
                               >
                                 {isLivre ? "Livre" : "Saldo"}
@@ -464,7 +464,7 @@ export default function MapToolbar({
             </div>
           )}
 
-          <span className="hidden lg:inline text-[11px] font-mono text-slate-500">
+          <span className="hidden lg:inline text-[11px] font-light text-slate-500 tabular-nums">
             {objectsCount} objetos
           </span>
         </div>
@@ -474,21 +474,21 @@ export default function MapToolbar({
           <button
             type="button"
             onClick={onOpenSearch}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700/60 text-slate-200 text-xs font-medium transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] text-slate-300 hover:text-white text-xs font-normal transition-colors cursor-pointer"
             title="Buscar estruturas no mapa (Ctrl+K)"
           >
             <Search size={13} className="text-slate-400" />
             <span className="hidden sm:inline">Buscar</span>
-            <kbd className="text-[9px] bg-slate-900 px-1 py-0.5 rounded font-mono text-slate-400">
+            <kbd className="text-[9px] bg-white/[0.06] px-1 py-0.5 rounded font-mono text-slate-400">
               ⌃K
             </kbd>
           </button>
 
-          <div className="flex items-center gap-0.5 bg-slate-950 px-1.5 py-1 rounded-lg border border-slate-800">
+          <div className="flex items-center gap-0.5 bg-white/[0.03] px-1.5 py-1 rounded-lg border border-white/[0.06]">
             <button
               type="button"
               onClick={onZoomOut}
-              className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 text-xs cursor-pointer"
+              className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] text-xs cursor-pointer"
               title="Diminuir zoom"
             >
               −
@@ -496,7 +496,7 @@ export default function MapToolbar({
             <button
               type="button"
               onClick={onZoomReset}
-              className="text-xs font-mono text-slate-300 px-1.5 hover:text-blue-400 min-w-[36px] text-center cursor-pointer"
+              className="text-xs font-mono text-slate-300 px-1.5 hover:text-sky-300 min-w-[36px] text-center cursor-pointer tabular-nums"
               title="Resetar zoom para 100%"
             >
               {zoom}%
@@ -504,7 +504,7 @@ export default function MapToolbar({
             <button
               type="button"
               onClick={onZoomIn}
-              className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 text-xs cursor-pointer"
+              className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] text-xs cursor-pointer"
               title="Aumentar zoom"
             >
               +
@@ -521,16 +521,16 @@ export default function MapToolbar({
                   setIsSystemMenuOpen(false)
                   setIsMoreMenuOpen(false)
                 }}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-normal transition-colors cursor-pointer ${
                   isPrintSelectionMode
-                    ? "bg-blue-600 border-blue-500 text-white shadow-md"
+                    ? "bg-sky-500/20 border-sky-500/40 text-sky-200"
                     : isPrintMenuOpen
-                    ? "bg-slate-800 border-amber-500/70 text-amber-300 shadow-lg"
-                    : "bg-slate-950/90 hover:bg-slate-800 border-slate-700/80 text-slate-200"
+                    ? "bg-white/[0.07] border-emerald-500/40 text-emerald-300"
+                    : "bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-slate-200"
                 }`}
                 title="Imprimir mapeamento do Workspace (estilo G300 + Vista 3D Lateral)"
               >
-                <Printer size={13} className={isPrintSelectionMode ? "text-white" : "text-amber-400"} />
+                <Printer size={13} className={isPrintSelectionMode ? "text-sky-300" : "text-emerald-400"} />
                 <span className="hidden md:inline">
                   {isPrintSelectionMode
                     ? `Selecionando (${printSelectedCount})`
@@ -543,8 +543,8 @@ export default function MapToolbar({
               </button>
 
               {isPrintMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-64 bg-slate-900 border border-slate-700/90 rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
-                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="absolute right-0 top-full mt-1.5 w-64 bg-[#0c121e] border border-white/[0.08] rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
+                  <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-slate-400">
                     Impressão do Mapeamento
                   </div>
                   <div className="space-y-1 mt-0.5">
@@ -554,14 +554,14 @@ export default function MapToolbar({
                         setIsPrintMenuOpen(false)
                         onOpenPrintModal("all")
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-slate-800/80 text-slate-200 transition-colors cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-white/[0.05] text-slate-200 transition-colors cursor-pointer"
                     >
-                      <div className="w-7 h-7 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
                         <Printer size={14} />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold leading-tight">Imprimir Tudo</div>
-                        <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                        <div className="text-xs font-normal leading-tight">Imprimir Tudo</div>
+                        <div className="text-[10px] font-light text-slate-400 truncate mt-0.5">
                           Manifesto 3D Lateral e Relação SKU
                         </div>
                       </div>
@@ -576,24 +576,24 @@ export default function MapToolbar({
                         }}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                           isPrintSelectionMode
-                            ? "bg-blue-600/20 border border-blue-500/50 text-blue-200"
-                            : "hover:bg-slate-800/80 border border-transparent text-slate-200"
+                            ? "bg-sky-500/15 border border-sky-500/30 text-sky-200"
+                            : "hover:bg-white/[0.05] border border-transparent text-slate-200"
                         }`}
                       >
                         <div
                           className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                             isPrintSelectionMode
-                              ? "bg-blue-600 text-white"
-                              : "bg-blue-500/15 border border-blue-500/30 text-blue-400"
+                              ? "bg-sky-500/25 text-sky-300"
+                              : "bg-sky-500/15 text-sky-400"
                           }`}
                         >
                           <CheckSquare size={14} />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold leading-tight">
+                          <div className="text-xs font-normal leading-tight">
                             {isPrintSelectionMode ? "Sair da Seleção" : "Escolher Posições"}
                           </div>
-                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                          <div className="text-[10px] font-light text-slate-400 truncate mt-0.5">
                             Seleção manual no mapa para PDF/Excel
                           </div>
                         </div>
@@ -608,14 +608,14 @@ export default function MapToolbar({
                           setIsPrintMenuOpen(false)
                           onExportExcel("all")
                         }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-slate-800/80 disabled:opacity-50 text-slate-200 transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-white/[0.05] disabled:opacity-50 text-slate-200 transition-colors cursor-pointer"
                       >
-                        <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0">
+                        <div className="w-7 h-7 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
                           {isExportingExcel ? <Loader2 size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold leading-tight">Exportar Excel (.xlsx)</div>
-                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                          <div className="text-xs font-normal leading-tight">Exportar Excel (.xlsx)</div>
+                          <div className="text-[10px] font-light text-slate-400 truncate mt-0.5">
                             Planilha detalhada + Resumo por SKU
                           </div>
                         </div>
@@ -631,7 +631,7 @@ export default function MapToolbar({
             <button
               type="button"
               onClick={onOpenSystemDataPanel}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700/90 hover:bg-emerald-600 text-white shadow-sm transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-normal bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 transition-colors cursor-pointer"
               title="Gerenciar dados dos sistemas (Registros, Mapeamento, Confronto)"
             >
               <Database size={13} />
@@ -651,18 +651,18 @@ export default function MapToolbar({
               }}
               aria-label="Mais opções do visualizador"
               title="Mais opções (Navegar, Inspecionar, Enquadrar)"
-              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
                 isMoreMenuOpen
-                  ? "bg-slate-800 border-slate-500 text-white shadow-lg"
-                  : "bg-slate-950/90 hover:bg-slate-800 border-slate-700/80 text-slate-300 hover:text-white"
+                  ? "bg-white/[0.08] border-white/[0.15] text-white"
+                  : "bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06] text-slate-300 hover:text-white"
               }`}
             >
-              <MoreVertical size={16} />
+              <MoreVertical size={15} />
             </button>
 
             {isMoreMenuOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-60 bg-slate-900 border border-slate-700/90 rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
-                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="absolute right-0 top-full mt-1.5 w-60 bg-[#0c121e] border border-white/[0.08] rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-md">
+                <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-slate-400">
                   Ferramentas
                 </div>
 
@@ -675,19 +675,19 @@ export default function MapToolbar({
                     }}
                     className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
                       tool === "pan"
-                        ? "bg-blue-600/20 border border-blue-500/50 text-white font-semibold"
-                        : "hover:bg-slate-800/70 border border-transparent text-slate-300"
+                        ? "bg-sky-500/15 border border-sky-500/30 text-white font-normal"
+                        : "hover:bg-white/[0.04] border border-transparent text-slate-300 font-light"
                     }`}
                   >
                     <span className="flex items-center gap-2">
-                      <Hand size={14} className={tool === "pan" ? "text-blue-400" : "text-slate-400"} />
+                      <Hand size={14} className={tool === "pan" ? "text-sky-400" : "text-slate-400"} />
                       <span>Navegar</span>
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <kbd className="text-[9px] bg-slate-800 px-1 py-0.5 rounded font-mono text-slate-400">
+                      <kbd className="text-[9px] bg-white/[0.06] px-1 py-0.5 rounded font-mono text-slate-400">
                         H
                       </kbd>
-                      {tool === "pan" && <Check size={13} className="text-blue-400" />}
+                      {tool === "pan" && <Check size={13} className="text-sky-400" />}
                     </span>
                   </button>
 
@@ -699,42 +699,42 @@ export default function MapToolbar({
                     }}
                     className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
                       tool === "select"
-                        ? "bg-blue-600/20 border border-blue-500/50 text-white font-semibold"
-                        : "hover:bg-slate-800/70 border border-transparent text-slate-300"
+                        ? "bg-sky-500/15 border border-sky-500/30 text-white font-normal"
+                        : "hover:bg-white/[0.04] border border-transparent text-slate-300 font-light"
                     }`}
                   >
                     <span className="flex items-center gap-2">
                       <MousePointerClick
                         size={14}
-                        className={tool === "select" ? "text-blue-400" : "text-slate-400"}
+                        className={tool === "select" ? "text-sky-400" : "text-slate-400"}
                       />
                       <span>Inspecionar</span>
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <kbd className="text-[9px] bg-slate-800 px-1 py-0.5 rounded font-mono text-slate-400">
+                      <kbd className="text-[9px] bg-white/[0.06] px-1 py-0.5 rounded font-mono text-slate-400">
                         V
                       </kbd>
-                      {tool === "select" && <Check size={13} className="text-blue-400" />}
+                      {tool === "select" && <Check size={13} className="text-sky-400" />}
                     </span>
                   </button>
                 </div>
 
                 {onFitToScreen && (
                   <>
-                    <div className="my-1.5 border-t border-slate-800" />
+                    <div className="my-1.5 border-t border-white/[0.06]" />
                     <button
                       type="button"
                       onClick={() => {
                         onFitToScreen()
                         setIsMoreMenuOpen(false)
                       }}
-                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800/70 hover:text-white transition-colors cursor-pointer"
+                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-light text-slate-300 hover:bg-white/[0.04] hover:text-white transition-colors cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
                         <Maximize2 size={14} className="text-sky-400" />
                         <span>Enquadrar</span>
                       </span>
-                      <kbd className="text-[9px] bg-slate-800 px-1 py-0.5 rounded font-mono text-slate-400">
+                      <kbd className="text-[9px] bg-white/[0.06] px-1 py-0.5 rounded font-mono text-slate-400">
                         ⇧1
                       </kbd>
                     </button>
@@ -743,20 +743,20 @@ export default function MapToolbar({
 
                 {canEnableEditMode && onEnableEditMode && (
                   <>
-                    <div className="my-1.5 border-t border-slate-800" />
+                    <div className="my-1.5 border-t border-white/[0.06]" />
                     <button
                       type="button"
                       onClick={() => {
                         setIsMoreMenuOpen(false)
                         onEnableEditMode()
                       }}
-                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-emerald-300 hover:bg-emerald-950/60 hover:text-emerald-200 border border-transparent hover:border-emerald-700/50 transition-colors cursor-pointer font-semibold"
+                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-emerald-300 hover:bg-emerald-500/12 hover:text-emerald-200 transition-colors cursor-pointer font-normal"
                     >
                       <span className="flex items-center gap-2">
                         <Edit3 size={14} className="text-emerald-400" />
                         <span>Modo Edição</span>
                       </span>
-                      <span className="text-[10px] text-emerald-500">Ativar →</span>
+                      <span className="text-[10px] text-emerald-400">Ativar →</span>
                     </button>
                   </>
                 )}
@@ -770,7 +770,7 @@ export default function MapToolbar({
 
   // ── MODO EDITOR NORMAL (ADMIN / PROPRIETÁRIO) ─────────────────
   return (
-    <header className="h-12 bg-slate-900 border-b border-slate-800/80 px-3 flex items-center justify-between text-slate-100 select-none shrink-0 gap-2">
+    <header className="h-12 bg-[#080d18]/90 backdrop-blur-md border-b border-white/[0.06] px-3 flex items-center justify-between text-slate-200 font-light select-none shrink-0 gap-2">
       {/* Esquerda: Voltar + Modos de Visualização & Interação */}
       <div className="flex items-center gap-2">
         {onBackToWorkspaces && (
@@ -784,11 +784,11 @@ export default function MapToolbar({
               <ArrowLeft size={14} />
               <span className="hidden 2xl:inline">Workspaces</span>
             </button>
-            <div className="h-5 w-px bg-slate-800 shrink-0" />
+            <div className="h-5 w-px bg-white/[0.07] shrink-0" />
           </>
         )}
         {/* Alternador Compacto de Visualização: 2D · Bird's-Eye 3D · Full Top · 3D Livre */}
-        <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 gap-0.5 shadow-inner">
+        <div className="flex bg-white/[0.03] p-0.5 rounded-lg border border-white/[0.06] gap-0.5">
           <button
             onClick={() => onSpatialModeChange?.("2d")}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold transition-all ${

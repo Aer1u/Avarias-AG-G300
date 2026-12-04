@@ -1490,7 +1490,7 @@ export default function UniversalMapEditor({
   }, [handleDelete, handleDuplicate, handleManualSave, readOnly, undo, redo])
 
   return (
-    <div className="flex flex-col h-full w-full bg-slate-950 overflow-hidden">
+    <div className="flex flex-col h-full w-full bg-[#080d18] text-slate-200 font-light overflow-hidden">
       {/* Barra de Ferramentas Superior */}
       <MapToolbar
         tool={tool}
@@ -1574,11 +1574,11 @@ export default function UniversalMapEditor({
 
       {/* Barra de contexto do Workspace (apenas no Modo Edição — no Modo Visualizador fica tudo limpo na barra principal) */}
       {workspaceId && !readOnly && (
-        <div className="shrink-0 flex items-center gap-3 px-4 py-1 border-b border-slate-800 bg-slate-900/60 text-[11px]">
+        <div className="shrink-0 flex items-center gap-3 px-4 py-1.5 border-b border-white/[0.06] bg-[#080d18]/85 backdrop-blur-md text-[11px]">
             <span className="text-slate-500">Workspace:</span>
-            <span className="font-semibold text-amber-400 truncate max-w-xs">{workspaceName || workspaceId}</span>
-            <span className="text-slate-700">·</span>
-            <span className="text-slate-600">{objects.length} objetos</span>
+            <span className="font-normal text-emerald-300 truncate max-w-xs">{workspaceName || workspaceId}</span>
+            <span className="text-white/15">·</span>
+            <span className="text-slate-400 tabular-nums">{objects.length} objetos</span>
 
             <div className="ml-auto flex items-center gap-3">
               {/* Status de save */}
@@ -1589,12 +1589,12 @@ export default function UniversalMapEditor({
                 </span>
               )}
               {saveStatus === "saved" && (
-                <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
+                <span className="flex items-center gap-1.5 text-emerald-400 font-normal">
                   ✓ Salvo
                 </span>
               )}
               {saveStatus === "error" && (
-                <span className="flex items-center gap-1.5 text-red-400">
+                <span className="flex items-center gap-1.5 text-rose-400">
                   ⚠ Erro ao salvar
                 </span>
               )}
@@ -1603,10 +1603,10 @@ export default function UniversalMapEditor({
               <button
                 onClick={handleManualSave}
                 disabled={saveStatus === "saving"}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-bold transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 text-[11px] font-normal transition-colors cursor-pointer"
                 title="Salvar agora (Ctrl+S)"
               >
-                💾 Salvar
+                Salvar
                 <kbd className="text-[9px] opacity-60 font-mono ml-0.5">Ctrl+S</kbd>
               </button>
             </div>
@@ -1630,11 +1630,11 @@ export default function UniversalMapEditor({
         {isLeftCollapsed && (
           <button
             onClick={() => setIsLeftCollapsed(false)}
-            className="absolute left-2 top-3 z-30 bg-slate-900 hover:bg-slate-800 text-slate-300 p-1.5 rounded-lg border border-slate-700 shadow-xl text-xs flex items-center gap-1 transition-all"
+            className="absolute left-2 top-3 z-30 bg-[#0c121e] hover:bg-white/[0.06] text-slate-300 p-1.5 rounded-lg border border-white/[0.08] shadow-xl text-xs flex items-center gap-1 transition-all cursor-pointer"
             title={readOnly ? "Expandir Navegador Espacial" : "Expandir Biblioteca (Ctrl+B)"}
           >
             <span>▶</span>
-            <span className="text-[10px] font-bold">{readOnly ? "Navegador Espacial" : "Biblioteca"}</span>
+            <span className="text-[10px] font-normal">{readOnly ? "Navegador Espacial" : "Biblioteca"}</span>
           </button>
         )}
 
@@ -1647,17 +1647,17 @@ export default function UniversalMapEditor({
               ? 0
               : leftWidth,
           }}
-          className={`flex flex-col bg-slate-900 border-r border-slate-800 shrink-0 overflow-hidden transition-[width] duration-150 relative ${
+          className={`flex flex-col bg-[#0a101d] border-r border-white/[0.06] shrink-0 overflow-hidden transition-[width] duration-150 relative ${
             isLeftCollapsed ? "invisible" : "visible"
           }`}
         >
           {/* Cabeçalho da faixa superior do painel esquerdo */}
-          <div className="h-6 bg-slate-950 px-2 flex items-center justify-between border-b border-slate-800 text-[10px] text-slate-500">
-            <span>{readOnly ? "NAVEGAÇÃO & INSPEÇÃO" : "PAINEL LATERAL"}</span>
+          <div className="h-7 bg-[#080d18] px-3 flex items-center justify-between border-b border-white/[0.06] text-[10px] tracking-[0.06em] uppercase text-slate-500">
+            <span>{readOnly ? "Navegação & Inspeção" : "Painel Lateral"}</span>
             {!readOnly && (
               <button
                 onClick={() => setIsLeftCollapsed(true)}
-                className="text-slate-400 hover:text-white px-1 py-0.5 rounded hover:bg-slate-800"
+                className="text-slate-400 hover:text-white px-1.5 py-0.5 rounded hover:bg-white/[0.05] normal-case tracking-normal cursor-pointer"
                 title="Recolher painel esquerdo"
               >
                 ◀ Ocultar
