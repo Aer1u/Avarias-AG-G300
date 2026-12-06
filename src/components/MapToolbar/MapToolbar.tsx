@@ -770,15 +770,15 @@ export default function MapToolbar({
 
   // ── MODO EDITOR NORMAL (ADMIN / PROPRIETÁRIO) ─────────────────
   return (
-    <header className="h-12 bg-[#080d18]/90 backdrop-blur-md border-b border-white/[0.06] px-3 flex items-center justify-between text-slate-200 font-light select-none shrink-0 gap-2">
+    <header className="h-auto min-h-[3rem] bg-[#080d18]/95 backdrop-blur-md border-b border-white/[0.06] px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-between text-slate-200 font-light select-none shrink-0 gap-2">
       {/* Esquerda: Voltar + Modos de Visualização & Interação */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap max-w-full">
         {onBackToWorkspaces && (
           <>
             <button
               type="button"
               onClick={onBackToWorkspaces}
-              className="flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors text-xs cursor-pointer shrink-0"
+              className="flex items-center gap-1.5 text-slate-400 hover:text-white transition-colors text-xs cursor-pointer shrink-0 whitespace-nowrap"
               title="Voltar aos Workspaces"
             >
               <ArrowLeft size={14} />
@@ -788,10 +788,10 @@ export default function MapToolbar({
           </>
         )}
         {/* Alternador Compacto de Visualização: 2D · Bird's-Eye 3D · Full Top · 3D Livre */}
-        <div className="flex bg-white/[0.03] p-0.5 rounded-lg border border-white/[0.06] gap-0.5">
+        <div className="flex bg-white/[0.03] p-0.5 rounded-lg border border-white/[0.06] gap-0.5 overflow-x-auto max-w-full scrollbar-none">
           <button
             onClick={() => onSpatialModeChange?.("2d")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold transition-all ${
+            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded text-[11px] sm:text-xs font-bold transition-all shrink-0 whitespace-nowrap ${
               spatialMode === "2d"
                 ? "bg-blue-600 text-white shadow-sm"
                 : "text-slate-400 hover:text-slate-200"
@@ -804,7 +804,7 @@ export default function MapToolbar({
 
           <button
             onClick={() => onSpatialModeChange?.("birdseye")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold transition-all ${
+            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded text-[11px] sm:text-xs font-bold transition-all shrink-0 whitespace-nowrap ${
               spatialMode === "birdseye"
                 ? "bg-emerald-600 text-white shadow-sm"
                 : "text-slate-400 hover:text-slate-200"
@@ -812,12 +812,13 @@ export default function MapToolbar({
             title="Bird's-Eye 3D (Padrão) — Câmera ortográfica superior com inclinação fixa de 20°"
           >
             <span>🦅</span>
-            <span>Bird&apos;s-Eye 3D</span>
+            <span className="hidden sm:inline">Bird&apos;s-Eye 3D</span>
+            <span className="sm:hidden">Bird</span>
           </button>
 
           <button
             onClick={() => onSpatialModeChange?.("fulltop")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold transition-all ${
+            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded text-[11px] sm:text-xs font-bold transition-all shrink-0 whitespace-nowrap ${
               spatialMode === "fulltop"
                 ? "bg-sky-600 text-white shadow-sm"
                 : "text-slate-400 hover:text-slate-200"
@@ -825,12 +826,13 @@ export default function MapToolbar({
             title="Full Top — Câmera ortográfica estritamente vertical a 90°"
           >
             <span>🗺️</span>
-            <span>Full Top</span>
+            <span className="hidden sm:inline">Full Top</span>
+            <span className="sm:hidden">Top</span>
           </button>
 
           <button
             onClick={() => onSpatialModeChange?.("3d")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold transition-all ${
+            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded text-[11px] sm:text-xs font-bold transition-all shrink-0 whitespace-nowrap ${
               spatialMode === "3d"
                 ? "bg-purple-600 text-white shadow-sm"
                 : "text-slate-400 hover:text-slate-200"
@@ -838,11 +840,12 @@ export default function MapToolbar({
             title="3D Livre — Câmera Perspectiva com movimentação orbital 360°"
           >
             <span>🌐</span>
-            <span>3D Livre</span>
+            <span className="hidden sm:inline">3D Livre</span>
+            <span className="sm:hidden">3D</span>
           </button>
         </div>
 
-        <div className="h-5 w-px bg-slate-800" />
+        <div className="hidden sm:block h-5 w-px bg-slate-800 shrink-0" />
 
         <div className="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 gap-0.5">
           {/* Selecionar */}
@@ -956,11 +959,11 @@ export default function MapToolbar({
         <div className="h-5 w-px bg-slate-800 mx-0.5" />
 
         {/* Snap e Grade */}
-        <div className="flex items-center gap-1 bg-slate-950 px-1.5 py-0.5 rounded-lg border border-slate-800">
+        <div className="flex flex-wrap items-center gap-1 bg-slate-950 px-1.5 py-0.5 rounded-lg border border-slate-800 max-w-full">
           {/* Botão Snap on/off */}
           <button
             onClick={onToggleSnap}
-            className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1 transition-colors ${
+            className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap ${
               snapEnabled
                 ? "bg-emerald-950/60 text-emerald-400 border border-emerald-800/40"
                 : "text-slate-500 hover:text-slate-300"
@@ -974,17 +977,17 @@ export default function MapToolbar({
           </button>
 
           {/* Separador */}
-          <div className="h-4 w-px bg-slate-800 mx-0.5" />
+          <div className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" />
 
           {/* Label */}
-          <span className="text-[10px] text-slate-500 font-medium pr-0.5">Grade:</span>
+          <span className="text-[10px] text-slate-500 font-medium pr-0.5 hidden sm:inline">Grade:</span>
 
           {/* Chips de tamanho de grid */}
           {([5, 10, 20, 25, 50, 100] as const).map((size) => (
             <button
               key={size}
               onClick={() => onGridSizeChange(size)}
-              className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition-colors ${
+              className={`px-1.5 py-0.5 rounded text-[10px] font-bold transition-colors shrink-0 ${
                 gridSize === size
                   ? "bg-blue-600 text-white"
                   : "text-slate-500 hover:text-slate-200 hover:bg-slate-800"
@@ -1008,15 +1011,15 @@ export default function MapToolbar({
             className="w-10 bg-slate-900 border border-slate-700 text-[10px] text-slate-300 rounded px-1 py-0.5 text-center focus:outline-none focus:border-blue-500"
             title="Tamanho personalizado da grade (1–200px)"
           />
-          <span className="text-[10px] text-slate-600">px</span>
+          <span className="text-[10px] text-slate-600 hidden sm:inline">px</span>
         </div>
       </div>
 
       {/* Centro: Ferramentas de Evolução Arquitetural */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5 scrollbar-none">
         <button
           onClick={onOpenMassGenerator}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-950/70 hover:bg-blue-900/80 border border-blue-800/60 text-blue-300 hover:text-white text-xs font-bold transition-all shadow-sm"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-950/70 hover:bg-blue-900/80 border border-blue-800/60 text-blue-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm shrink-0 whitespace-nowrap"
           title="Criar centenas de drives automaticamente ou importar de planilha"
         >
           <span>⚡</span>
@@ -1025,7 +1028,7 @@ export default function MapToolbar({
 
         <button
           onClick={onOpenHierarchyConfig}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-purple-950/70 hover:bg-purple-900/80 border border-purple-800/60 text-purple-300 hover:text-white text-xs font-bold transition-all shadow-sm"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-purple-950/70 hover:bg-purple-900/80 border border-purple-800/60 text-purple-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm shrink-0 whitespace-nowrap"
           title="Configurar níveis hierárquicos e regras de código de endereçamento"
         >
           <span>🏢</span>
@@ -1034,7 +1037,7 @@ export default function MapToolbar({
 
         <button
           onClick={onOpenDimensionConfig}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-pink-950/70 hover:bg-pink-900/80 border border-pink-800/60 text-pink-300 hover:text-white text-xs font-bold transition-all shadow-sm"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-pink-950/70 hover:bg-pink-900/80 border border-pink-800/60 text-pink-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm shrink-0 whitespace-nowrap"
           title="Configurar modelos padrão de nomenclatura de dimensões (Níveis, Profundidades, etc.) para novas importações"
         >
           <span>📏</span>
@@ -1043,7 +1046,7 @@ export default function MapToolbar({
 
         <button
           onClick={onOpenModuleBuilder}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900/80 border border-amber-800/60 text-amber-300 hover:text-white text-xs font-bold transition-all shadow-sm"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900/80 border border-amber-800/60 text-amber-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm shrink-0 whitespace-nowrap"
           title="Criar e gerenciar módulos personalizados"
         >
           <span>🧱</span>
@@ -1053,7 +1056,7 @@ export default function MapToolbar({
         {onOpenResourceEngine && (
           <button
             onClick={onOpenResourceEngine}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/80 border border-emerald-800/60 text-emerald-300 hover:text-white text-xs font-bold transition-all shadow-sm"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900/80 border border-emerald-800/60 text-emerald-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm shrink-0 whitespace-nowrap"
             title="Motor Universal de Recursos — Contabilizar Produtos, Embalagens, Equipamentos, Documentos e Vagas"
           >
             <span>🔷</span>
@@ -1064,7 +1067,7 @@ export default function MapToolbar({
         {onOpenSystemManager && (
           <button
             onClick={onOpenSystemManager}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-950/70 hover:bg-blue-900/80 border border-blue-800/60 text-blue-300 hover:text-white text-xs font-bold transition-all shadow-sm"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-950/70 hover:bg-blue-900/80 border border-blue-800/60 text-blue-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm shrink-0 whitespace-nowrap"
             title="Sistemas de Saldo — Gerenciar Avarias G300, Retrabalho, Quarentena, Origem (CHÃO) e Regras de Preenchimento"
           >
             <span>🔐</span>
@@ -1075,7 +1078,7 @@ export default function MapToolbar({
         {onOpenIAM && (
           <button
             onClick={onOpenIAM}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-800/60 text-indigo-300 hover:text-white text-xs font-bold transition-all shadow-sm"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/80 border border-indigo-800/60 text-indigo-300 hover:text-white text-[11px] sm:text-xs font-bold transition-all shadow-sm shrink-0 whitespace-nowrap"
             title="NEXUS IAM — Gestão Central de Identidade, Papéis e Permissões"
           >
             <span>🛡️</span>
@@ -1085,11 +1088,11 @@ export default function MapToolbar({
       </div>
 
       {/* Direita: Search + Zoom + Ações */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5 max-w-full">
         {/* Busca Universal */}
         <button
           onClick={onOpenSearch}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-white text-xs font-medium transition-all"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-white text-xs font-medium transition-all shrink-0 whitespace-nowrap"
           title="Busca Universal — localizar qualquer elemento no mapa (Ctrl+K)"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1097,11 +1100,11 @@ export default function MapToolbar({
             <path d="m21 21-4.35-4.35" />
           </svg>
           <span>Buscar</span>
-          <kbd className="text-[9px] bg-slate-700 px-1 py-0.5 rounded font-mono">⌃K</kbd>
+          <kbd className="hidden sm:inline text-[9px] bg-slate-700 px-1 py-0.5 rounded font-mono">⌃K</kbd>
         </button>
 
         {/* Zoom */}
-        <div className="flex items-center gap-0.5 bg-slate-950 px-1.5 py-1 rounded-lg border border-slate-800">
+        <div className="flex items-center gap-0.5 bg-slate-950 px-1.5 py-1 rounded-lg border border-slate-800 shrink-0">
           <button
             onClick={onZoomOut}
             className="w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 text-xs"
@@ -1127,7 +1130,7 @@ export default function MapToolbar({
         {onFitToScreen && (
           <button
             onClick={onFitToScreen}
-            className="p-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-xs transition-colors flex items-center gap-1 px-1.5"
+            className="p-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-xs transition-colors flex items-center gap-1 px-1.5 shrink-0 whitespace-nowrap"
             title="Enquadrar todo o conteúdo na tela (Shift+1)"
           >
             <span>🎯</span>
@@ -1135,13 +1138,13 @@ export default function MapToolbar({
           </button>
         )}
 
-        <span className="text-[11px] font-mono text-slate-500 min-w-[36px]">
+        <span className="text-[11px] font-mono text-slate-500 min-w-[36px] shrink-0">
           {objectsCount} obj
         </span>
 
         <button
           onClick={onLoadTemplate}
-          className="px-2.5 py-1 text-xs font-medium rounded-lg bg-indigo-950/60 text-indigo-300 border border-indigo-800/40 hover:bg-indigo-900/60 transition-colors"
+          className="px-2.5 py-1 text-xs font-medium rounded-lg bg-indigo-950/60 text-indigo-300 border border-indigo-800/40 hover:bg-indigo-900/60 transition-colors shrink-0 whitespace-nowrap"
           title="Carregar layout demonstrativo de CD"
         >
           Demo
@@ -1149,7 +1152,7 @@ export default function MapToolbar({
 
         <button
           onClick={onClear}
-          className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-800 text-slate-400 hover:text-red-300 hover:bg-red-950/40 transition-colors"
+          className="px-2.5 py-1 text-xs font-medium rounded-lg bg-slate-800 text-slate-400 hover:text-red-300 hover:bg-red-950/40 transition-colors shrink-0 whitespace-nowrap"
           title="Limpar todos os elementos"
         >
           Limpar
@@ -1160,7 +1163,7 @@ export default function MapToolbar({
             type="button"
             disabled={isExportingExcel}
             onClick={() => onExportExcel("all")}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 disabled:opacity-50 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             title="Exportar mapeamento completo para Excel (.xlsx)"
           >
             {isExportingExcel ? <Loader2 size={12} className="animate-spin" /> : <FileSpreadsheet size={12} />}
@@ -1172,7 +1175,7 @@ export default function MapToolbar({
           <button
             type="button"
             onClick={() => onOpenPrintModal("all")}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition-colors cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             title="Imprimir mapeamento completo (Manifesto + Vista 3D Lateral)"
           >
             <Printer size={12} />
@@ -1184,7 +1187,7 @@ export default function MapToolbar({
           <button
             type="button"
             onClick={onExitEditMode}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 border border-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             title="Sair do modo edição e voltar ao modo visualizador"
           >
             <Eye size={12} className="text-indigo-400" />

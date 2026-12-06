@@ -649,19 +649,61 @@ export default function UniversalMapEditor({
 
   // Painéis com Largura Arrastável e Colapsável (Resizable Splitters)
   // No Modo Visualizador, o Navegador Espacial permanece fixo e com área ampliada.
+  // Em telas pequenas (< 1024px), painéis do Modo Edição recolhem automaticamente e abrem como gavetas sobrepostas.
   const [leftWidth, setLeftWidth] = useState(290)
-  const [isEditorLeftCollapsed, setIsEditorLeftCollapsed] = useState(false)
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)").matches : false
+  )
+  const [isEditorLeftCollapsed, setIsEditorLeftCollapsed] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)").matches : false
+  )
+  const [rightWidth, setRightWidth] = useState(330)
+  const [isRightCollapsed, setIsRightCollapsed] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)").matches : false
+  )
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const mq = window.matchMedia("(max-width: 1023px)")
+    const handleViewportChange = (e: MediaQueryListEvent) => {
+      setIsCompactViewport(e.matches)
+      if (e.matches && !readOnly) {
+        setIsEditorLeftCollapsed(true)
+        setIsRightCollapsed(true)
+      }
+    }
+    mq.addEventListener("change", handleViewportChange)
+    return () => mq.removeEventListener("change", handleViewportChange)
+  }, [readOnly])
+
   const isLeftCollapsed = readOnly ? false : isEditorLeftCollapsed
   const setIsLeftCollapsed = useCallback(
     (next: boolean | ((prev: boolean) => boolean)) => {
       if (!readOnly) {
-        setIsEditorLeftCollapsed(next)
+        setIsEditorLeftCollapsed((prev) => {
+          const resolved = typeof next === "function" ? next(prev) : next
+          if (!resolved && isCompactViewport) {
+            setIsRightCollapsed(true)
+          }
+          return resolved
+        })
       }
     },
-    [readOnly]
+    [readOnly, isCompactViewport]
   )
-  const [rightWidth, setRightWidth] = useState(330)
-  const [isRightCollapsed, setIsRightCollapsed] = useState(false)
+
+  const handleSetRightCollapsed = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setIsRightCollapsed((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next
+        if (!resolved && isCompactViewport && !readOnly) {
+          setIsEditorLeftCollapsed(true)
+        }
+        return resolved
+      })
+    },
+    [isCompactViewport, readOnly]
+  )
 
   const isResizingLeft = useRef(false)
   const isResizingRight = useRef(false)
@@ -1700,18 +1742,20 @@ export default function UniversalMapEditor({
 
       {/* Barra de contexto do Workspace (apenas no Modo Edição — no Modo Visualizador fica tudo limpo na barra principal) */}
       {workspaceId && !readOnly && (
-        <div className="shrink-0 flex items-center gap-3 px-4 py-1.5 border-b border-white/[0.06] bg-[#080d18]/85 backdrop-blur-md text-[11px]">
-            <span className="text-slate-500">Workspace:</span>
-            <span className="font-normal text-emerald-300 truncate max-w-xs">{workspaceName || workspaceId}</span>
-            <span className="text-white/15">·</span>
-            <span className="text-slate-400 tabular-nums">{objects.length} objetos</span>
+        <div className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 sm:px-4 py-1.5 border-b border-white/[0.06] bg-[#080d18]/85 backdrop-blur-md text-[11px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-slate-500 hidden sm:inline">Workspace:</span>
+              <span className="font-normal text-emerald-300 truncate max-w-[160px] sm:max-w-xs">{workspaceName || workspaceId}</span>
+              <span className="text-white/15">·</span>
+              <span className="text-slate-400 tabular-nums whitespace-nowrap">{objects.length} objetos</span>
+            </div>
 
-            <div className="ml-auto flex items-center gap-3">
+            <div className="ml-auto flex items-center gap-2 sm:gap-3 flex-wrap">
               {/* Status de save */}
               {saveStatus === "saving" && (
                 <span className="flex items-center gap-1.5 text-slate-400">
                   <span className="inline-block w-3 h-3 border-2 border-slate-500 border-t-slate-200 rounded-full animate-spin" />
-                  Salvando...
+                  <span className="hidden xs:inline">Salvando...</span>
                 </span>
               )}
               {saveStatus === "saved" && (
@@ -1729,11 +1773,11 @@ export default function UniversalMapEditor({
               <button
                 onClick={handleManualSave}
                 disabled={saveStatus === "saving"}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 text-[11px] font-normal transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 text-[11px] font-normal transition-colors cursor-pointer shrink-0"
                 title="Salvar agora (Ctrl+S)"
               >
-                Salvar
-                <kbd className="text-[9px] opacity-60 font-mono ml-0.5">Ctrl+S</kbd>
+                <span>Salvar</span>
+                <kbd className="hidden sm:inline text-[9px] opacity-60 font-mono ml-0.5">Ctrl+S</kbd>
               </button>
             </div>
           </div>
@@ -1741,9 +1785,9 @@ export default function UniversalMapEditor({
 
       {/* Dica contextual do modo draw_area */}
       {!readOnly && (tool === "draw_area" || tool === "draw_floor") && (
-        <div className="bg-amber-950/70 border-b border-amber-800/50 px-4 py-1.5 flex items-center gap-3 text-amber-200 text-xs shrink-0">
+        <div className="bg-amber-950/70 border-b border-amber-800/50 px-3 sm:px-4 py-1.5 flex flex-wrap items-center gap-2 text-amber-200 text-[11px] sm:text-xs shrink-0">
           <span className="text-sm">📐</span>
-          <span>
+          <span className="leading-snug">
             <strong>Modo Desenho Livre:</strong> Clique para adicionar vértices · Duplo-clique ou
             retorne ao primeiro ponto (círculo verde) para fechar · <kbd className="bg-amber-900/80 px-1 rounded">Esc</kbd> cancela
           </span>
@@ -1751,16 +1795,29 @@ export default function UniversalMapEditor({
       )}
 
       {/* Área Central com Splitters Arrastáveis e Painéis Colapsáveis */}
-      <div className="flex-1 flex overflow-hidden relative">
+      <div className="flex-1 flex overflow-hidden relative min-h-0">
+        {/* Backdrop móvel para fechar gavetas no Modo Edição em telas < lg */}
+        {!readOnly && isCompactViewport && (!isLeftCollapsed || !isRightCollapsed) && (
+          <button
+            type="button"
+            aria-label="Fechar painel lateral"
+            onClick={() => {
+              setIsLeftCollapsed(true)
+              handleSetRightCollapsed(true)
+            }}
+            className="lg:hidden absolute inset-0 z-30 bg-black/60 backdrop-blur-[1px]"
+          />
+        )}
+
         {/* Botão flutuante para reabrir painel esquerdo quando recolhido */}
         {isLeftCollapsed && (
           <button
             onClick={() => setIsLeftCollapsed(false)}
-            className="absolute left-2 top-3 z-30 bg-[#0c121e] hover:bg-white/[0.06] text-slate-300 p-1.5 rounded-lg border border-white/[0.08] shadow-xl text-xs flex items-center gap-1 transition-all cursor-pointer"
+            className="absolute left-2 top-2.5 z-20 bg-[#0c121e]/95 hover:bg-white/[0.08] text-slate-200 px-2.5 py-1.5 rounded-lg border border-white/[0.10] shadow-xl text-xs flex items-center gap-1.5 transition-all cursor-pointer max-w-[calc(50%-0.75rem)]"
             title={readOnly ? "Expandir Navegador Espacial" : "Expandir Biblioteca (Ctrl+B)"}
           >
-            <span>▶</span>
-            <span className="text-[10px] font-normal">{readOnly ? "Navegador Espacial" : "Biblioteca"}</span>
+            <span className="shrink-0">▶</span>
+            <span className="text-[11px] font-normal truncate">{readOnly ? "Navegador Espacial" : "Biblioteca"}</span>
           </button>
         )}
 
@@ -1771,19 +1828,27 @@ export default function UniversalMapEditor({
               ? "clamp(420px, 34vw, 540px)"
               : isLeftCollapsed
               ? 0
+              : isCompactViewport
+              ? "min(88vw, 320px)"
               : leftWidth,
           }}
-          className={`flex flex-col bg-[#0a101d] border-r border-white/[0.06] shrink-0 overflow-hidden transition-[width] duration-150 relative ${
-            isLeftCollapsed ? "invisible" : "visible"
+          className={`flex flex-col bg-[#0a101d] border-r border-white/[0.06] shrink-0 overflow-hidden transition-[width,transform] duration-150 ${
+            !readOnly && isCompactViewport
+              ? isLeftCollapsed
+                ? "hidden"
+                : "absolute inset-y-0 left-0 z-40 shadow-2xl"
+              : isLeftCollapsed
+              ? "relative invisible"
+              : "relative visible"
           }`}
         >
           {/* Cabeçalho da faixa superior do painel esquerdo */}
-          <div className="h-7 bg-[#080d18] px-3 flex items-center justify-between border-b border-white/[0.06] text-[10px] tracking-[0.06em] uppercase text-slate-500">
+          <div className="h-8 lg:h-7 bg-[#080d18] px-3 flex items-center justify-between border-b border-white/[0.06] text-[10px] tracking-[0.06em] uppercase text-slate-500 shrink-0">
             <span>{readOnly ? "Navegação & Inspeção" : "Painel Lateral"}</span>
             {!readOnly && (
               <button
                 onClick={() => setIsLeftCollapsed(true)}
-                className="text-slate-400 hover:text-white px-1.5 py-0.5 rounded hover:bg-white/[0.05] normal-case tracking-normal cursor-pointer"
+                className="text-slate-400 hover:text-white px-2 py-0.5 rounded hover:bg-white/[0.05] normal-case tracking-normal cursor-pointer"
                 title="Recolher painel esquerdo"
               >
                 ◀ Ocultar
@@ -1864,11 +1929,11 @@ export default function UniversalMapEditor({
           )}
         </div>
 
-        {/* Splitter arrastável da Esquerda (Apenas no Modo Editor) */}
-        {!readOnly && !isLeftCollapsed && (
+        {/* Splitter arrastável da Esquerda (Apenas no Modo Editor em Desktop lg+) */}
+        {!readOnly && !isLeftCollapsed && !isCompactViewport && (
           <div
             onMouseDown={handleMouseDownResizeLeft}
-            className="w-1.5 hover:w-2 bg-slate-950 hover:bg-blue-500 cursor-col-resize transition-all z-20 shrink-0 border-r border-slate-800/80 group flex items-center justify-center"
+            className="hidden lg:flex w-1.5 hover:w-2 bg-slate-950 hover:bg-blue-500 cursor-col-resize transition-all z-20 shrink-0 border-r border-slate-800/80 group items-center justify-center"
             title="Arraste para redimensionar a largura do painel esquerdo"
           >
             <div className="h-8 w-0.5 bg-slate-700 group-hover:bg-white rounded-full" />
@@ -2101,11 +2166,11 @@ export default function UniversalMapEditor({
           )}
         </div>
 
-        {/* Splitter arrastável da Direita (Apenas no Modo Editor) */}
-        {!readOnly && !isRightCollapsed && (
+        {/* Splitter arrastável da Direita (Apenas no Modo Editor em Desktop lg+) */}
+        {!readOnly && !isRightCollapsed && !isCompactViewport && (
           <div
             onMouseDown={handleMouseDownResizeRight}
-            className="w-1.5 hover:w-2 bg-slate-950 hover:bg-blue-500 cursor-col-resize transition-all z-20 shrink-0 border-l border-slate-800/80 group flex items-center justify-center"
+            className="hidden lg:flex w-1.5 hover:w-2 bg-slate-950 hover:bg-blue-500 cursor-col-resize transition-all z-20 shrink-0 border-l border-slate-800/80 group items-center justify-center"
             title="Arraste para redimensionar a largura do painel direito"
           >
             <div className="h-8 w-0.5 bg-slate-700 group-hover:bg-white rounded-full" />
@@ -2115,29 +2180,41 @@ export default function UniversalMapEditor({
         {/* Botão flutuante para reabrir painel direito quando recolhido (Apenas no Modo Editor) */}
         {!readOnly && isRightCollapsed && (
           <button
-            onClick={() => setIsRightCollapsed(false)}
-            className="absolute right-2 top-3 z-30 bg-slate-900 hover:bg-slate-800 text-slate-300 p-1.5 rounded-lg border border-slate-700 shadow-xl text-xs flex items-center gap-1 transition-all"
+            onClick={() => handleSetRightCollapsed(false)}
+            className="absolute right-2 top-2.5 z-20 bg-[#0c121e]/95 hover:bg-white/[0.08] text-slate-200 px-2.5 py-1.5 rounded-lg border border-white/[0.10] shadow-xl text-xs flex items-center gap-1.5 transition-all cursor-pointer max-w-[calc(50%-0.75rem)]"
             title="Expandir Propriedades"
           >
-            <span className="text-[10px] font-bold">Propriedades</span>
-            <span>◀</span>
+            <span className="text-[11px] font-normal truncate">Propriedades</span>
+            <span className="shrink-0">◀</span>
           </button>
         )}
 
         {/* Painel de Propriedades (Apenas no Modo Editor) */}
         {!readOnly && (
           <div
-            style={{ width: isRightCollapsed ? 0 : rightWidth }}
-            className={`flex flex-col bg-slate-900 border-l border-slate-800 shrink-0 overflow-hidden transition-[width] duration-150 relative ${
-              isRightCollapsed ? "invisible" : "visible"
+            style={{
+              width: isRightCollapsed
+                ? 0
+                : isCompactViewport
+                ? "min(92vw, 360px)"
+                : rightWidth,
+            }}
+            className={`flex flex-col bg-slate-900 border-l border-slate-800 shrink-0 overflow-hidden transition-[width,transform] duration-150 ${
+              isCompactViewport
+                ? isRightCollapsed
+                  ? "hidden"
+                  : "absolute inset-y-0 right-0 z-40 shadow-2xl"
+                : isRightCollapsed
+                ? "relative invisible"
+                : "relative visible"
             }`}
           >
             {/* Botão para recolher no topo do painel direito */}
-            <div className="h-6 bg-slate-950 px-2 flex items-center justify-between border-b border-slate-800 text-[10px] text-slate-500 shrink-0">
+            <div className="h-8 lg:h-6 bg-slate-950 px-3 lg:px-2 flex items-center justify-between border-b border-slate-800 text-[10px] text-slate-500 shrink-0">
               <span>PROPRIEDADES & OPERAÇÃO</span>
               <button
-                onClick={() => setIsRightCollapsed(true)}
-                className="text-slate-400 hover:text-white px-1 py-0.5 rounded hover:bg-slate-800"
+                onClick={() => handleSetRightCollapsed(true)}
+                className="text-slate-400 hover:text-white px-2 lg:px-1 py-0.5 rounded hover:bg-slate-800 cursor-pointer"
                 title="Recolher painel direito"
               >
                 Ocultar ▶

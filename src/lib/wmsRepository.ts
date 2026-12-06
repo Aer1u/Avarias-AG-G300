@@ -365,6 +365,15 @@ export function buildMapObjectsFromRelationalRows(
       const channelModes = (cfg.channelModes && typeof cfg.channelModes === "object"
         ? cfg.channelModes
         : {}) as Record<string, "livre" | "vinculado_saldo">
+      const channelNotes = (cfg.channelNotes && typeof cfg.channelNotes === "object"
+        ? cfg.channelNotes
+        : {}) as Record<string, string>
+      const channelModuleIds = (cfg.channelModuleIds && typeof cfg.channelModuleIds === "object"
+        ? cfg.channelModuleIds
+        : {}) as Record<string, string>
+      const channelPalletModels = (cfg.channelPalletModels && typeof cfg.channelPalletModels === "object"
+        ? cfg.channelPalletModels
+        : {}) as Record<string, string>
 
       let channels: StorageChannel[] | undefined
       if (o.tipo === "drive_in" || o.tipo === "drive_through" || o.quantidade_canais > 0) {
@@ -385,16 +394,18 @@ export function buildMapObjectsFromRelationalRows(
             code: `${objCode}-C${String(laneIndex).padStart(2, "0")}`,
             name: samplePos?.canal_nome || `Canal ${laneIndex}`,
             driveId: o.legacy_object_id,
+            moduleId: channelModuleIds[laneKey] || undefined,
             laneIndex,
             levels,
             depth,
             capacity: levels * depth,
             occupancy: 0,
             status: channelStatuses[laneKey] || (samplePos?.status_estrutura === "bloqueada" ? "bloqueado" : "operacional"),
-            palletModelId: o.pallet_model || "pbr1",
+            palletModelId: channelPalletModels[laneKey] || o.pallet_model || "pbr1",
             stockControlMode: chMode,
             stockSystemRef: chSys,
             occupiedPositions: [],
+            notes: channelNotes[laneKey] || undefined,
           }
         })
       }
@@ -720,6 +731,48 @@ export async function syncWorkspaceLayoutToWms(params: {
     const galpaoId = upsertedGalpao.id_galpao
     const activeLegacyIds = new Set<string>()
 
+    // Carrega objetos e posições existentes (inclusive inativos) para evitar colisões com uq_wms_posicoes_galpao_endereco
+    const [{ data: allDbObjs }, { data: allDbPositions }] = await Promise.all([
+      supabase
+        .from("wms_objetos")
+        .select("id_objeto, legacy_object_id, codigo, ativo")
+        .eq("id_galpao", galpaoId),
+      supabase
+        .from("wms_posicoes")
+        .select("id_objeto, endereco")
+        .eq("id_galpao", galpaoId),
+    ])
+
+    const objIdByLegacy = new Map<string, string>()
+    for (const row of allDbObjs || []) {
+      if (row.legacy_object_id && row.id_objeto) {
+        objIdByLegacy.set(String(row.legacy_object_id), String(row.id_objeto))
+      }
+    }
+
+    const prefixesByObjId = new Map<string, Set<string>>()
+    for (const pos of allDbPositions || []) {
+      const objId = String(pos.id_objeto || "")
+      const addr = String(pos.endereco || "").trim().toUpperCase()
+      if (!objId || !addr) continue
+      const prefix = addr.replace(/(?:-C\d+-N\d+-P\d+|-AREA)$/i, "")
+      const set = prefixesByObjId.get(objId) || new Set<string>()
+      set.add(prefix)
+      prefixesByObjId.set(objId, set)
+    }
+
+    const usedSyncCodes = new Set<string>()
+    const hasAddressPrefixCollision = (candidateCode: string, ownObjId?: string): boolean => {
+      const upper = candidateCode.trim().toUpperCase()
+      if (!upper) return true
+      if (usedSyncCodes.has(upper)) return true
+      for (const [otherObjId, prefixSet] of prefixesByObjId.entries()) {
+        if (ownObjId && otherObjId === ownObjId) continue
+        if (prefixSet.has(upper)) return true
+      }
+      return false
+    }
+
     for (const obj of sanitized) {
       activeLegacyIds.add(obj.id)
       const props = obj.props || {}
@@ -728,11 +781,24 @@ export async function syncWorkspaceLayoutToWms(params: {
       const levels = isGrid ? Math.max(1, Number(props.levels || 4)) : 0
       const depth = isGrid ? Math.max(1, Number(props.depth || 4)) : 0
 
+      const existingDbObjId = objIdByLegacy.get(obj.id)
+      const baseCode = String(props.code || obj.id).trim() || obj.id.slice(0, 10).toUpperCase()
+      let resolvedCode = baseCode
+      let collisionSuffix = 2
+      while (hasAddressPrefixCollision(resolvedCode, existingDbObjId)) {
+        resolvedCode = `${baseCode}-${collisionSuffix}`
+        collisionSuffix++
+      }
+      usedSyncCodes.add(resolvedCode.toUpperCase())
+
       const channels = isGrid ? ensureDriveChannels(obj) : []
       const canalNomes: Record<string, string> = {}
       const channelSystems: Record<string, string> = {}
       const channelModes: Record<string, string> = {}
       const channelStatuses: Record<string, string> = {}
+      const channelNotes: Record<string, string> = {}
+      const channelModuleIds: Record<string, string> = {}
+      const channelPalletModels: Record<string, string> = {}
 
       channels.forEach((ch) => {
         const k = String(ch.laneIndex)
@@ -740,10 +806,14 @@ export async function syncWorkspaceLayoutToWms(params: {
         if (ch.stockSystemRef) channelSystems[k] = ch.stockSystemRef
         if (ch.stockControlMode) channelModes[k] = ch.stockControlMode
         if (ch.status && ch.status !== "operacional") channelStatuses[k] = ch.status
+        if (ch.notes) channelNotes[k] = ch.notes
+        if (ch.moduleId) channelModuleIds[k] = ch.moduleId
+        if (ch.palletModelId) channelPalletModels[k] = ch.palletModelId
       })
 
       const visualCfg: Record<string, unknown> = {
         ...props,
+        code: resolvedCode,
         locked: Boolean(obj.locked),
         visible: obj.visible !== false,
         layerId: obj.layerId,
@@ -756,19 +826,22 @@ export async function syncWorkspaceLayoutToWms(params: {
         channelSystems,
         channelModes,
         channelStatuses,
+        channelNotes,
+        channelModuleIds,
+        channelPalletModels,
       }
       delete visualCfg.channels
       delete visualCfg.occupiedPositions
       delete visualCfg.occupancy
       delete visualCfg.currentOccupancy
 
-      const { error: rpcErr } = await supabase.rpc("wms_sincronizar_objeto_e_posicoes", {
+      const { data: syncedObjId, error: rpcErr } = await supabase.rpc("wms_sincronizar_objeto_e_posicoes", {
         p_id_galpao: galpaoId,
         p_legacy_object_id: obj.id,
         p_tipo: obj.type,
         p_categoria: obj.category || "storage",
         p_nome: String(obj.label || obj.id),
-        p_codigo: String(props.code || obj.id),
+        p_codigo: resolvedCode,
         p_canais: lanes,
         p_niveis: levels,
         p_profundidade: depth,
@@ -792,16 +865,15 @@ export async function syncWorkspaceLayoutToWms(params: {
       if (rpcErr) {
         return { success: false, error: rpcErr.message }
       }
+      if (typeof syncedObjId === "string" && syncedObjId) {
+        prefixesByObjId.set(syncedObjId, new Set([resolvedCode.toUpperCase()]))
+      }
     }
 
     // Desativa objetos removidos do canvas (apenas se não houver ocupação ativa)
-    const { data: currentDbObjs } = await supabase
-      .from("wms_objetos")
-      .select("id_objeto, legacy_object_id, ativo")
-      .eq("id_galpao", galpaoId)
-      .eq("ativo", true)
+    const activeDbObjs = (allDbObjs || []).filter((o) => o.ativo !== false)
 
-    for (const dbObj of currentDbObjs || []) {
+    for (const dbObj of activeDbObjs) {
       if (!activeLegacyIds.has(dbObj.legacy_object_id)) {
         const { error: deactErr } = await supabase.rpc("wms_desativar_objeto_seguro", {
           p_id_objeto: dbObj.id_objeto,
@@ -809,6 +881,11 @@ export async function syncWorkspaceLayoutToWms(params: {
         if (deactErr) {
           return { success: false, error: deactErr.message }
         }
+        // Remove posições vazias sem histórico de ocupação/movimentação para liberar endereços
+        await supabase
+          .from("wms_posicoes")
+          .delete()
+          .eq("id_objeto", dbObj.id_objeto)
       }
     }
 
@@ -938,13 +1015,24 @@ export async function syncWmsPositionSnapshot(params: {
     const groupsMap = new Map<string, PalletGroup>()
     for (const it of params.items) {
       if ((Number(it.quantidade) || 0) <= 0) continue
-      const targetPos = await resolveWmsPositionId({
+      let targetPos = await resolveWmsPositionId({
         workspaceId: params.workspaceId,
         legacyObjectId: params.legacyObjectId,
         channelCodeOrOrder: it.posicao,
         level: Number(it.nivel) || 0,
         depth: Number(it.profundidade) || 0,
       })
+      if (!targetPos) {
+        positionsCacheByWs.delete(wsUuid)
+        objectsCacheByWs.delete(wsUuid)
+        targetPos = await resolveWmsPositionId({
+          workspaceId: params.workspaceId,
+          legacyObjectId: params.legacyObjectId,
+          channelCodeOrOrder: it.posicao,
+          level: Number(it.nivel) || 0,
+          depth: Number(it.profundidade) || 0,
+        })
+      }
       if (!targetPos) continue
 
       const palletRef = String(it.idPalete || "").trim()
@@ -1016,12 +1104,15 @@ export async function syncWmsPositionSnapshot(params: {
     // 1. Registra saída nos paletes do escopo que não existem mais no snapshot
     for (const occ of scopedOccs) {
       if (!matchedOccPalletIds.has(occ.id_palete)) {
-        await supabase.rpc("wms_registrar_saida", {
+        const { error: outErr } = await supabase.rpc("wms_registrar_saida", {
           p_id_palete: occ.id_palete,
           p_usuario_responsavel: params.responsible || "operador_workspace",
           p_documento_referencia: "ATUALIZACAO_POSICAO",
           p_observacao: "Saída/remoção via grid do Workspace",
         })
+        if (outErr) {
+          console.error("Erro ao registrar saída no WMS relacional:", outErr.message)
+        }
       }
     }
 
@@ -1056,24 +1147,31 @@ export async function syncWmsPositionSnapshot(params: {
 
       if (existing) {
         if (existing.id_posicao !== grp.targetPos.id_posicao) {
-          await supabase.rpc("wms_transferir_palete", {
+          const { error: trErr } = await supabase.rpc("wms_transferir_palete", {
             p_id_palete: existing.id_palete,
             p_id_posicao_destino: grp.targetPos.id_posicao,
             p_usuario_responsavel: params.responsible || "operador_workspace",
             p_documento_referencia: "REALOCACAO_POSICAO",
             p_observacao: `Movido de ${existing.endereco} para ${grp.targetPos.endereco}`,
           })
+          if (trErr) {
+            console.error("Erro ao transferir palete no WMS relacional:", trErr.message)
+          }
         }
 
-        await supabase
+        const { error: palUpdErr } = await supabase
           .from("wms_paletes")
           .update({
             material: materialLabel,
             descricao: descLabel,
             quantidade: grp.totalQty,
             dados_operacionais: dadosOps,
+            atualizado_em: new Date().toISOString(),
           })
           .eq("id_palete", existing.id_palete)
+        if (palUpdErr) {
+          console.error("Erro ao atualizar palete no WMS relacional:", palUpdErr.message)
+        }
       } else {
         // Verifica se posição unitária está livre após saídas da etapa 1
         let canInsertAtPos = true
@@ -1104,7 +1202,7 @@ export async function syncWmsPositionSnapshot(params: {
             }
           }
 
-          await supabase.rpc("wms_registrar_entrada", {
+          const { error: inErr } = await supabase.rpc("wms_registrar_entrada", {
             p_id_galpao: objRow.id_galpao,
             p_id_posicao: grp.targetPos.id_posicao,
             p_material: materialLabel,
@@ -1120,6 +1218,9 @@ export async function syncWmsPositionSnapshot(params: {
             p_observacao: `Entrada na posição ${grp.targetPos.endereco}`,
             p_dados_operacionais: dadosOps,
           })
+          if (inErr) {
+            console.error("Erro ao registrar entrada no WMS relacional:", inErr.message)
+          }
         }
       }
     }

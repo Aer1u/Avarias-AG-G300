@@ -27,6 +27,7 @@ import {
   ArrowRight,
   Warehouse,
   FileText,
+  AlertCircle,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { isOpenSystem } from "@/lib/systemVisuals"
@@ -61,9 +62,11 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
   const [systemSearch, setSystemSearch] = useState("")
   const [showPicker, setShowPicker] = useState<boolean>(() => !getLocalEstoqueWorkspaceLink())
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (manualRefresh = false) => {
     setLoading(true)
+    if (manualRefresh) setFeedback(null)
     try {
       const [wsGroups, savedLink] = await Promise.all([
         fetchWorkspacesWithSystems(),
@@ -83,6 +86,17 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
         const firstWithSystems = wsGroups.find((g) => g.systems.length > 0)
         return firstWithSystems?.workspace.id || wsGroups[0]?.workspace.id || ""
       })
+
+      setRefreshTick((t) => t + 1)
+      if (manualRefresh) {
+        setFeedback({
+          type: "ok",
+          text: "Sistemas e saldos do Workspace atualizados.",
+        })
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Não foi possível atualizar os sistemas do Workspace."
+      setFeedback({ type: "err", text: msg })
     } finally {
       setLoading(false)
     }
@@ -91,10 +105,10 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
   useEffect(() => {
     let active = true
     Promise.resolve().then(() => {
-      if (active) void loadData()
+      if (active) void loadData(false)
     })
     const onItemsUpdated = () => {
-      if (active) void loadData()
+      if (active) void loadData(false)
     }
     window.addEventListener(ITEMS_UPDATED_EVENT, onItemsUpdated)
     return () => {
@@ -190,9 +204,10 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
   )
 
   const skuStockSummary = useMemo(() => {
+    void refreshTick
     const sysId = linkedEntry?.system.id || linkedInfo?.systemId || ""
     return computeSystemSkuStockSummary(sysId)
-  }, [linkedEntry, linkedInfo, groups])
+  }, [linkedEntry, linkedInfo, groups, refreshTick])
 
   const filteredSkuItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -246,7 +261,7 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            onClick={() => void loadData()}
+            onClick={() => void loadData(true)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-slate-300 transition-colors cursor-pointer disabled:opacity-50"
           >
@@ -297,7 +312,7 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
           )}
         >
           <span className="flex items-center gap-2">
-            <CheckCircle2 size={14} />
+            {feedback.type === "err" ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}
             {feedback.text}
           </span>
           <button

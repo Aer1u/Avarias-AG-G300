@@ -769,6 +769,13 @@ BEGIN
 
     UPDATE public.wms_objetos SET ativo = false WHERE id_objeto = p_id_objeto;
     UPDATE public.wms_posicoes SET status_estrutura = 'bloqueada' WHERE id_objeto = p_id_objeto;
+
+    -- Remove posições vazias sem histórico para evitar colisões futuras em uq_wms_posicoes_galpao_endereco
+    DELETE FROM public.wms_posicoes pos
+    WHERE pos.id_objeto = p_id_objeto
+      AND NOT EXISTS (SELECT 1 FROM public.wms_ocupacoes oc WHERE oc.id_posicao = pos.id_posicao)
+      AND NOT EXISTS (SELECT 1 FROM public.wms_movimentacoes mv WHERE mv.id_posicao_origem = pos.id_posicao OR mv.id_posicao_destino = pos.id_posicao);
+
     RETURN true;
 END;
 $$;

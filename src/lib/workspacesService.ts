@@ -701,7 +701,7 @@ class WorkspacesService {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(filtered))
     }
 
-    // Remove do Supabase em segundo plano
+    // Remove do Supabase em segundo plano e arquiva galpão relacional correspondente
     ;(async () => {
       try {
         const wsUuid = toWorkspaceUuid(id)
@@ -722,6 +722,11 @@ class WorkspacesService {
           .delete()
           .eq("workspace_id", wsUuid)
           .eq("code", WS_STATE_CODE)
+
+        await supabase
+          .from("wms_galpoes")
+          .update({ ativo: false, status: "arquivado" })
+          .or(`workspace_key.eq.${id},id_galpao.eq.${wsUuid}`)
       } catch (err) {
         console.warn("Aviso ao excluir workspace no Supabase:", err)
       }

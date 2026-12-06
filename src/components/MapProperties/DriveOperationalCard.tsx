@@ -632,7 +632,7 @@ export default function DriveOperationalCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
           <div>
             <label className="text-[9px] text-slate-400 block mb-0.5">Finalidade de Armazenagem</label>
             <select
@@ -711,7 +711,7 @@ export default function DriveOperationalCard({
         </div>
 
         {/* Seleção do Bloco Estrutural e Área Pai */}
-        <div className="grid grid-cols-2 gap-2 pt-1 border-t border-amber-900/30">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-amber-900/30">
           <div>
             <label className="text-[9px] text-slate-400 block mb-0.5">Bloco Estrutural</label>
             <select
@@ -1168,7 +1168,7 @@ export default function DriveOperationalCard({
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-1 text-[10px]">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[10px]">
           <div>
             <label className="text-slate-400 block mb-0.5">Carga Máx / Posição</label>
             <div className="flex items-center gap-1">
@@ -1242,7 +1242,7 @@ export default function DriveOperationalCard({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
             <div>
               <label className="text-[9px] text-slate-400 block mb-0.5">Equipamento Compatível</label>
               <input
@@ -1502,7 +1502,7 @@ export default function DriveOperationalCard({
         </div>
 
         {/* Botões */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isDirty && saveState.status !== "saving" && (
             <button
               type="button"
