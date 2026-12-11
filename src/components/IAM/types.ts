@@ -139,6 +139,7 @@ export type PermissionCode =
   | 'g300.retrabalhos.view'
   | 'g300.embalagens.view'
   | 'g300.relatorios.view'
+  | 'g300.agenda.view'
   | 'g300.inventory.manage'
   // Módulo Linha BR (MKBR)
   | 'br.formacao_paletes.view'

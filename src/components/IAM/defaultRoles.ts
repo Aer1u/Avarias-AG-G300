@@ -17,7 +17,7 @@ export const DEFAULT_ROLES: Role[] = [
       'workspace.manage_members', 'workspace.manage_roles', 'workspace.manage_settings', 'workspace.manage_security',
       'module.manage_access', 'environment.manage_access',
       'pk.dashboard.view', 'pk.table.view', 'pk.record.manage',
-      'g300.drivein.view', 'g300.estoque_ba.view', 'g300.confrontos.view', 'g300.produtos.view', 'g300.registros.view', 'g300.retrabalhos.view', 'g300.embalagens.view', 'g300.relatorios.view', 'g300.inventory.manage',
+      'g300.drivein.view', 'g300.estoque_ba.view', 'g300.confrontos.view', 'g300.produtos.view', 'g300.registros.view', 'g300.retrabalhos.view', 'g300.embalagens.view', 'g300.relatorios.view', 'g300.agenda.view', 'g300.inventory.manage',
       'br.formacao_paletes.view', 'br.paletes_formados.view', 'br.dashboard.view', 'br.paletes.manage'
     ]
   },
@@ -37,7 +37,7 @@ export const DEFAULT_ROLES: Role[] = [
       'workspace.manage_members', 'workspace.manage_roles', 'workspace.manage_settings',
       'module.manage_access', 'environment.manage_access',
       'pk.dashboard.view', 'pk.table.view', 'pk.record.manage',
-      'g300.drivein.view', 'g300.estoque_ba.view', 'g300.confrontos.view', 'g300.produtos.view', 'g300.registros.view', 'g300.retrabalhos.view', 'g300.embalagens.view', 'g300.relatorios.view', 'g300.inventory.manage',
+      'g300.drivein.view', 'g300.estoque_ba.view', 'g300.confrontos.view', 'g300.produtos.view', 'g300.registros.view', 'g300.retrabalhos.view', 'g300.embalagens.view', 'g300.relatorios.view', 'g300.agenda.view', 'g300.inventory.manage',
       'br.formacao_paletes.view', 'br.paletes_formados.view', 'br.dashboard.view', 'br.paletes.manage'
     ]
   },
@@ -124,6 +124,7 @@ export const DEFAULT_ROLES: Role[] = [
       'g300.retrabalhos.view',
       'g300.embalagens.view',
       'g300.relatorios.view',
+      'g300.agenda.view',
       'br.formacao_paletes.view',
       'br.paletes_formados.view',
       'br.dashboard.view'

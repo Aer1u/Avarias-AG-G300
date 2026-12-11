@@ -311,6 +311,14 @@ export const PERMISSIONS_CATALOG: Permission[] = [
     allowed_scopes: ['workspace', 'module']
   },
   {
+    id: 'perm_g300_agenda_view',
+    code: 'g300.agenda.view',
+    category: 'G300 Estoque & Avarias',
+    name: 'Visualizar Agenda & Recebimentos',
+    description: 'Acesso ao módulo de Agenda e registro operacional de recebimentos G300.',
+    allowed_scopes: ['workspace', 'module']
+  },
+  {
     id: 'perm_g300_inventory_manage',
     code: 'g300.inventory.manage',
     category: 'G300 Estoque & Avarias',

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
 import { ChevronLeft } from "lucide-react"
@@ -23,20 +23,19 @@ const subModules: SubModule[] = [
     href: "/g300/avarias",
   },
   {
-    id: "processos",
-    label: "Processos G300",
-    description: "Gestão de processos internos do G300.",
-    href: "/g300/processos",
-    disabled: true,
-    badge: "Em breve",
+    id: "agenda",
+    label: "Agenda",
+    description: "Controle, programação e registro operacional de recebimentos.",
+    href: "/g300/agenda",
   },
 ]
 
+const emptySubscribe = () => () => {}
+
 export default function G300HubPage() {
   const router = useRouter()
-  const [mounted, setMounted] = useState(false)
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const [hovered, setHovered] = useState<string | null>(null)
-  useEffect(() => { setMounted(true) }, [])
   if (!mounted) return null
 
   return (

@@ -61,8 +61,8 @@ const MODULES = [
   {
     id: "g300",
     name: "G300",
-    subtitle: "Avarias e Mapeamento G300",
-    href: "/g300/avarias",
+    subtitle: "Avarias e Agenda G300",
+    href: "/g300",
     icon: Tv,
     iconBg: "bg-blue-600",
     hoverBorder: "hover:border-blue-500/60 hover:bg-blue-500/10",

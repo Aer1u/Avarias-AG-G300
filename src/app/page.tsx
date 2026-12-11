@@ -82,7 +82,7 @@ export default function HomePage() {
     {
       id: "g300",
       name: "G300",
-      href: "/g300/avarias",
+      href: "/g300",
       icon: <Tv size={20} strokeWidth={1.75} />,
     },
     {
