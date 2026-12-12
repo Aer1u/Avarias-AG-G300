@@ -1,6 +1,5 @@
-const CACHE_NAME = "avarias-app-shell-v1";
+const CACHE_NAME = "avarias-app-shell-v2";
 const STATIC_ASSETS = [
-  "/",
   "/manifest.json",
   "/file.svg",
   "/globe.svg",
@@ -31,17 +30,18 @@ self.addEventListener("activate", (event) => {
 });
 
 // Fetch Strategy:
-// 1. Bypass Supabase & Backend API calls (Handled by IndexedDB in Phase 2)
-// 2. Network-First for HTML/document navigation (ensures fresh Next.js deployments)
-// 3. Stale-While-Revalidate for static assets
+// 1. Bypass Supabase, API, and Next.js build/dev chunks (avoid stale client bundles)
+// 2. Network-First for HTML/document navigation
+// 3. Stale-While-Revalidate for public static assets
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
-  // Bypass non-GET requests or Supabase/API requests
+  // Bypass non-GET requests, Next.js chunks, or Supabase/API requests
   if (
     event.request.method !== "GET" ||
     url.hostname.includes("supabase") ||
-    url.pathname.startsWith("/api")
+    url.pathname.startsWith("/api") ||
+    url.pathname.startsWith("/_next/")
   ) {
     return;
   }

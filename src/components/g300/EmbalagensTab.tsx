@@ -35,6 +35,7 @@ import * as XLSX from "xlsx"
 import { ITEMS_UPDATED_EVENT } from "@/lib/driveOccupancy"
 import {
   ESTOQUE_LINK_UPDATED_EVENT,
+  computeSystemSkuStockSummary,
   fetchLinkedSystemSkuStockSummary,
   getLocalEstoqueWorkspaceLink,
   type EstoqueWorkspaceLink,
@@ -1063,15 +1064,13 @@ export default function EmbalagensTab({ refreshTrigger, showSetoresModal, onClos
 
   useEffect(() => {
     let active = true
-    const syncLinkedStock = async () => {
-      try {
-        const { link, summary } = await fetchLinkedSystemSkuStockSummary()
-        if (!active) return
-        setLinkedWorkspaceSystem(link)
-        setLinkedSystemSkuStock(summary.bySku)
-      } catch {
-        // ignore transient sync error
-      }
+    const syncLinkedStock = () => {
+      if (!active) return
+      const localLink = getLocalEstoqueWorkspaceLink()
+      setLinkedWorkspaceSystem(localLink)
+      setLinkedSystemSkuStock(
+        localLink?.systemId ? computeSystemSkuStockSummary(localLink.systemId).bySku : {}
+      )
     }
     window.addEventListener(ESTOQUE_LINK_UPDATED_EVENT, syncLinkedStock)
     window.addEventListener(ITEMS_UPDATED_EVENT, syncLinkedStock)

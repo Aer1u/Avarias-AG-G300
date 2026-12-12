@@ -8,7 +8,7 @@
 
 "use client"
 
-import React, { useState, useEffect, useMemo, useCallback } from "react"
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import {
   Building2,
@@ -63,8 +63,10 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
   const [showPicker, setShowPicker] = useState<boolean>(() => !getLocalEstoqueWorkspaceLink())
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const isHydratingRef = useRef(false)
 
   const loadData = useCallback(async (manualRefresh = false) => {
+    isHydratingRef.current = true
     setLoading(true)
     if (manualRefresh) setFeedback(null)
     try {
@@ -98,6 +100,7 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
       const msg = err instanceof Error ? err.message : "Não foi possível atualizar os sistemas do Workspace."
       setFeedback({ type: "err", text: msg })
     } finally {
+      isHydratingRef.current = false
       setLoading(false)
     }
   }, [])
@@ -108,7 +111,8 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
       if (active) void loadData(false)
     })
     const onItemsUpdated = () => {
-      if (active) void loadData(false)
+      if (!active || isHydratingRef.current) return
+      setRefreshTick((t) => t + 1)
     }
     window.addEventListener(ITEMS_UPDATED_EVENT, onItemsUpdated)
     return () => {
@@ -565,7 +569,7 @@ export function EstoqueWorkspaceLinkSection({ user, searchQuery = "" }: EstoqueW
             </div>
           </div>
 
-          {loading ? (
+          {loading && groups.length === 0 ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-400">
               <Loader2 size={15} className="animate-spin text-emerald-500" />
               <span>Buscando workspaces e sistemas no servidor...</span>
