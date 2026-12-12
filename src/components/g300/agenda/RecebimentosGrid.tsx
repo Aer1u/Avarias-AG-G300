@@ -15,7 +15,7 @@ import {
   CheckCircle2,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { searchBaseCodigos, type BaseCodigoItem } from "@/components/Resources/baseCodigosService"
+import { type BaseCodigoItem } from "@/components/Resources/baseCodigosService"
 import {
   computeUnloadingDuration,
   formatNumber,
@@ -39,7 +39,6 @@ type EditableField =
   | "placa_veiculo"
   | "lacre"
   | "codigo_produto"
-  | "descricao_produto"
   | "quantidade_nota"
   | "quantidade_fisica"
   | "avarias"
@@ -55,7 +54,6 @@ const PASTE_FIELD_ORDER: EditableField[] = [
   "placa_veiculo",
   "lacre",
   "codigo_produto",
-  "descricao_produto",
   "quantidade_nota",
   "quantidade_fisica",
   "avarias",
@@ -65,6 +63,8 @@ const PASTE_FIELD_ORDER: EditableField[] = [
 
 interface RecebimentosGridProps {
   rows: RecebimentoGridRow[]
+  baseCodigosList: BaseCodigoItem[]
+  baseCodigosMap: Map<string, string>
   loading: boolean
   loadError: string | null
   savingAll: boolean
@@ -89,10 +89,12 @@ interface RecebimentosGridProps {
 }
 
 const CELL_INPUT_BASE =
-  "w-full h-9 px-2.5 bg-transparent border-0 text-[12px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400/75 dark:placeholder:text-slate-600 focus:outline-none focus:bg-blue-50/70 dark:focus:bg-blue-500/10 focus:ring-1 focus:ring-inset focus:ring-blue-500/70 transition-colors"
+  "w-full h-9 px-2 bg-transparent border-0 text-[12px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400/75 dark:placeholder:text-slate-600 focus:outline-none focus:bg-blue-50/70 dark:focus:bg-blue-500/10 focus:ring-1 focus:ring-inset focus:ring-blue-500/70 transition-colors"
 
 export function RecebimentosGrid({
   rows,
+  baseCodigosList,
+  baseCodigosMap,
   loading,
   loadError,
   savingAll,
@@ -117,8 +119,6 @@ export function RecebimentosGrid({
   // SKU autocomplete floating dropdown
   const [activeSkuRowKey, setActiveSkuRowKey] = useState<string | null>(null)
   const [skuQuery, setSkuQuery] = useState("")
-  const [skuSuggestions, setSkuSuggestions] = useState<BaseCodigoItem[]>([])
-  const [searchingSku, setSearchingSku] = useState(false)
   const [dropdownPos, setDropdownPos] = useState<{
     top: number
     left: number
@@ -161,35 +161,23 @@ export function RecebimentosGrid({
     }
   }, [activeSkuRowKey])
 
-  useEffect(() => {
-    const q = skuQuery.trim()
-    if (!activeSkuRowKey || !q) return
-
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      setSearchingSku(true)
-      const res = await searchBaseCodigos(q, 10)
-      if (!cancelled) {
-        setSkuSuggestions(res.data)
-        const exact = res.data.find(
-          (item) => item["Código"].trim().toUpperCase() === q.toUpperCase()
-        )
-        if (exact) {
-          onSelectSku(
-            activeSkuRowKey,
-            exact["Código"].trim().toUpperCase(),
-            exact["Descrição"].trim()
-          )
-        }
-        setSearchingSku(false)
+  const skuSuggestions = useMemo(() => {
+    const q = skuQuery.trim().toUpperCase()
+    if (!activeSkuRowKey || !q) return []
+    const prefixMatches: BaseCodigoItem[] = []
+    const otherMatches: BaseCodigoItem[] = []
+    for (const item of baseCodigosList) {
+      const code = String(item["Código"] || "").trim().toUpperCase()
+      const desc = String(item["Descrição"] || "").trim().toUpperCase()
+      if (code.startsWith(q)) {
+        prefixMatches.push(item)
+      } else if (code.includes(q) || desc.includes(q)) {
+        otherMatches.push(item)
       }
-    }, 200)
-
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
+      if (prefixMatches.length >= 15) break
     }
-  }, [activeSkuRowKey, skuQuery, onSelectSku])
+    return [...prefixMatches, ...otherMatches].slice(0, 15)
+  }, [activeSkuRowKey, skuQuery, baseCodigosList])
 
   const updateDropdownPosition = (rowKey: string, el: HTMLInputElement | null) => {
     if (!el) return
@@ -362,7 +350,7 @@ export function RecebimentosGrid({
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <Plus size={14} />
-            <span>Nova linha</span>
+            <span>Registro</span>
           </button>
 
           <button
@@ -452,68 +440,99 @@ export function RecebimentosGrid({
         </div>
       ) : (
         <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full border-collapse text-left min-w-[1720px]">
+          <table className="w-full border-collapse text-left min-w-[1340px]">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] font-semibold text-slate-600 dark:text-slate-400 select-none">
-                <th className="py-2.5 px-2.5 w-10 text-center border-r border-slate-200/80 dark:border-slate-800/80">
+                <th className="py-2.5 px-2 w-8 text-center border-r border-slate-200/80 dark:border-slate-800/80">
                   #
                 </th>
-                <th className="py-2.5 px-2.5 w-[108px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[92px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Chegada efetiva
                 </th>
-                <th className="py-2.5 px-2.5 w-[142px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[126px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Data/hora prevista
                 </th>
-                <th className="py-2.5 px-2.5 w-[108px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
-                  Nota fiscal (NF) *
+                <th className="py-2.5 px-2 w-[84px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                  NF *
                 </th>
-                <th className="py-2.5 px-2.5 w-[155px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 min-w-[115px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Transportadora
                 </th>
-                <th className="py-2.5 px-2.5 w-[140px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 min-w-[105px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Motorista
                 </th>
-                <th className="py-2.5 px-2.5 w-[92px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[78px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Placa
                 </th>
-                <th className="py-2.5 px-2.5 w-[96px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[78px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Lacre
                 </th>
-                <th className="py-2.5 px-2.5 w-[124px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[94px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Cód. produto *
                 </th>
-                <th className="py-2.5 px-2.5 w-[210px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 min-w-[140px] border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Descrição
                 </th>
-                <th className="py-2.5 px-2.5 w-[94px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[74px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Qtd. nota
                 </th>
-                <th className="py-2.5 px-2.5 w-[94px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[76px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Qtd. física
                 </th>
-                <th className="py-2.5 px-2.5 w-[94px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
-                  Divergência
+                <th className="py-2.5 px-2 w-[72px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                  Diverg.
                 </th>
-                <th className="py-2.5 px-2.5 w-[84px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[66px] text-right border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Avarias
                 </th>
-                <th className="py-2.5 px-2.5 w-[88px] text-center border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
-                  Início desova
+                <th className="py-2.5 px-2 w-[66px] text-center border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                  Início
                 </th>
-                <th className="py-2.5 px-2.5 w-[88px] text-center border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
-                  Fim desova
+                <th className="py-2.5 px-2 w-[66px] text-center border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                  Fim
                 </th>
-                <th className="py-2.5 px-2.5 w-[92px] text-center border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[76px] text-center border-r border-slate-200/80 dark:border-slate-800/80 whitespace-nowrap">
                   Duração
                 </th>
-                <th className="py-2.5 px-2.5 w-[96px] text-right whitespace-nowrap">
+                <th className="py-2.5 px-2 w-[72px] text-right whitespace-nowrap">
                   Ações
                 </th>
               </tr>
             </thead>
 
             <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
-              {filteredRows.map((row, rowIdx) => {
+              {filteredRows.length === 0 ? (
+                <tr>
+                  <td colSpan={18} className="px-6 py-12 text-center">
+                    <div className="space-y-3">
+                      <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                        {searchQuery.trim()
+                          ? "Nenhum recebimento encontrado para esse filtro."
+                          : "Nenhum recebimento registrado."}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {searchQuery.trim()
+                          ? "Ajuste ou limpe o termo de busca para visualizar as linhas salvas."
+                          : "Clique em + Registro para adicionar a primeira linha de recebimento."}
+                      </p>
+                      {!searchQuery.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const newKey = onAddRow()
+                            setFocusRowKey(newKey)
+                          }}
+                          className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          <Plus size={14} />
+                          <span>Registro</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map((row, rowIdx) => {
                 const isPending =
                   (row.isNew && row.isTouched) || (!row.isNew && row.isDirty)
                 const isRowSaving = savingRowKey === row.rowKey
@@ -721,7 +740,6 @@ export function RecebimentosGrid({
                           if (nextVal.trim()) {
                             updateDropdownPosition(row.rowKey, e.target)
                           } else {
-                            setSkuSuggestions([])
                             setActiveSkuRowKey(null)
                           }
                         }}
@@ -733,22 +751,36 @@ export function RecebimentosGrid({
                       />
                     </td>
 
-                    {/* Descrição do produto */}
-                    <td className="p-0 border-r border-slate-200/70 dark:border-slate-800/70">
-                      <input
-                        type="text"
-                        placeholder="Descrição do produto"
-                        title={row.descricao_produto || undefined}
-                        value={row.descricao_produto}
-                        onChange={(e) =>
-                          onUpdateCell(row.rowKey, "descricao_produto", e.target.value)
+                    {/* Descrição do produto (puxada diretamente da base_codigos) */}
+                    <td className="px-2 py-0 border-r border-slate-200/70 dark:border-slate-800/70 max-w-[220px] select-none">
+                      {(() => {
+                        const skuKey = row.codigo_produto.trim().toUpperCase()
+                        const resolvedDesc =
+                          (skuKey ? baseCodigosMap.get(skuKey) : undefined) ||
+                          row.descricao_produto
+                        if (resolvedDesc) {
+                          return (
+                            <span
+                              title={resolvedDesc}
+                              className="block text-[12px] text-slate-600 dark:text-slate-300 truncate"
+                            >
+                              {resolvedDesc}
+                            </span>
+                          )
                         }
-                        onPaste={(e) => handleCellPaste(e, row.rowKey, "descricao_produto")}
-                        className={cn(
-                          CELL_INPUT_BASE,
-                          "text-slate-600 dark:text-slate-300 truncate"
-                        )}
-                      />
+                        if (skuKey) {
+                          return (
+                            <span className="block text-[11px] text-amber-600/80 dark:text-amber-400/80 truncate">
+                              Não encontrado na base
+                            </span>
+                          )
+                        }
+                        return (
+                          <span className="block text-[12px] text-slate-300 dark:text-slate-600">
+                            —
+                          </span>
+                        )
+                      })()}
                     </td>
 
                     {/* Quantidade na nota */}
@@ -905,7 +937,7 @@ export function RecebimentosGrid({
                     {/* Ações da linha */}
                     <td className="px-2 py-0 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1">
-                        {isPending && (
+                        {(row.isNew || isPending) && (
                           <>
                             <button
                               type="button"
@@ -929,7 +961,7 @@ export function RecebimentosGrid({
                               aria-label={row.isNew ? "Remover linha" : "Desfazer alteração"}
                               className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
                             >
-                              <RotateCcw size={13} />
+                              {row.isNew ? <X size={14} /> : <RotateCcw size={13} />}
                             </button>
                           </>
                         )}
@@ -972,7 +1004,8 @@ export function RecebimentosGrid({
                     </td>
                   </tr>
                 )
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>
@@ -993,12 +1026,7 @@ export function RecebimentosGrid({
           }}
           className="z-50 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
         >
-          {searchingSku ? (
-            <div className="px-3 py-2.5 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <Loader2 size={13} className="animate-spin" />
-              <span>Buscando código...</span>
-            </div>
-          ) : skuSuggestions.length === 0 ? (
+          {skuSuggestions.length === 0 ? (
             <div className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">
               Nenhum produto encontrado para &ldquo;{skuQuery}&rdquo;.
             </div>

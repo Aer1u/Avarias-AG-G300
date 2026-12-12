@@ -137,3 +137,27 @@ export async function getBaseCodigosCount(): Promise<number> {
     return 0
   }
 }
+
+/**
+ * Carrega todo o catálogo de Código + Descrição da tabela base_codigos
+ */
+export async function fetchAllBaseCodigos(): Promise<BaseCodigoItem[]> {
+  const all: BaseCodigoItem[] = []
+  const pageSize = 1000
+  let from = 0
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("base_codigos")
+      .select('"Código", "Descrição"')
+      .order("Código", { ascending: true })
+      .range(from, from + pageSize - 1)
+
+    if (error || !data || data.length === 0) break
+    all.push(...(data as BaseCodigoItem[]))
+    if (data.length < pageSize) break
+    from += pageSize
+  }
+
+  return all
+}

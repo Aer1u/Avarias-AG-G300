@@ -1,12 +1,16 @@
 "use client"
 
-import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "react"
+import React, { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { ChevronLeft, CalendarDays, Sun, Moon, Repeat2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { supabase } from "@/lib/supabase"
 import { GlobalAdminBar } from "@/components/IAM/GlobalAdminBar"
-import { searchBaseCodigos } from "@/components/Resources/baseCodigosService"
+import {
+  fetchAllBaseCodigos,
+  searchBaseCodigos,
+  type BaseCodigoItem,
+} from "@/components/Resources/baseCodigosService"
 import {
   listRecebimentos,
   createRecebimento,
@@ -59,7 +63,6 @@ type EditableField =
   | "placa_veiculo"
   | "lacre"
   | "codigo_produto"
-  | "descricao_produto"
   | "quantidade_nota"
   | "quantidade_fisica"
   | "avarias"
@@ -85,19 +88,24 @@ function isRowContentPresent(row: RecebimentoGridRow): boolean {
   )
 }
 
-function ensureLeadingBlankDraft(rows: RecebimentoGridRow[]): RecebimentoGridRow[] {
-  const hasBlankDraft = rows.some((r) => r.isNew && !r.isTouched)
-  if (hasBlankDraft) return rows
-  return [createEmptyGridRow(), ...rows]
-}
-
 export function AgendaShell() {
   const [activeSubTab, setActiveSubTab] = useState<AgendaSubTabId>("recebimentos")
   const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, () => "dark")
   const [userEmail, setUserEmail] = useState<string | null>(null)
 
-  const [rows, setRows] = useState<RecebimentoGridRow[]>(() => [createEmptyGridRow()])
+  const [rows, setRows] = useState<RecebimentoGridRow[]>([])
+  const [baseCodigosList, setBaseCodigosList] = useState<BaseCodigoItem[]>([])
   const savedMapRef = useRef<Map<number, RecebimentoAgendaRecord>>(new Map())
+
+  const baseCodigosMap = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const item of baseCodigosList) {
+      const code = String(item["Código"] || "").trim().toUpperCase()
+      const desc = String(item["Descrição"] || "").trim()
+      if (code && desc) map.set(code, desc)
+    }
+    return map
+  }, [baseCodigosList])
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -120,24 +128,42 @@ export function AgendaShell() {
     window.dispatchEvent(new Event(THEME_EVENT))
   }
 
-  const hydrateFromRecords = useCallback((list: RecebimentoAgendaRecord[]) => {
-    const map = new Map<number, RecebimentoAgendaRecord>()
-    for (const rec of list) map.set(rec.id, rec)
-    savedMapRef.current = map
-    setRows([createEmptyGridRow(), ...list.map(recordToGridRow)])
-  }, [])
+  const hydrateFromRecords = useCallback(
+    (list: RecebimentoAgendaRecord[], catalogMap?: Map<string, string>) => {
+      const map = new Map<number, RecebimentoAgendaRecord>()
+      for (const rec of list) map.set(rec.id, rec)
+      savedMapRef.current = map
+      const activeCatalog = catalogMap || baseCodigosMap
+      setRows(
+        list.map((rec) => {
+          const gridRow = recordToGridRow(rec)
+          const baseDesc = activeCatalog.get(gridRow.codigo_produto.trim().toUpperCase())
+          return baseDesc ? { ...gridRow, descricao_produto: baseDesc } : gridRow
+        })
+      )
+    },
+    [baseCodigosMap]
+  )
 
   useEffect(() => {
     let active = true
     ;(async () => {
       try {
-        const [{ data: sessionData }, res] = await Promise.all([
+        const [{ data: sessionData }, res, catalog] = await Promise.all([
           supabase.auth.getSession(),
           listRecebimentos(),
+          fetchAllBaseCodigos(),
         ])
         if (!active) return
         setUserEmail(sessionData.session?.user?.email ?? null)
-        hydrateFromRecords(res.data)
+        setBaseCodigosList(catalog)
+        const catalogMap = new Map<string, string>()
+        for (const item of catalog) {
+          const code = String(item["Código"] || "").trim().toUpperCase()
+          const desc = String(item["Descrição"] || "").trim()
+          if (code && desc) catalogMap.set(code, desc)
+        }
+        hydrateFromRecords(res.data, catalogMap)
         setLoadError(null)
       } catch (err) {
         if (!active) return
@@ -158,8 +184,15 @@ export function AgendaShell() {
     setLoading(true)
     setLoadError(null)
     try {
-      const res = await listRecebimentos()
-      hydrateFromRecords(res.data)
+      const [res, catalog] = await Promise.all([listRecebimentos(), fetchAllBaseCodigos()])
+      setBaseCodigosList(catalog)
+      const catalogMap = new Map<string, string>()
+      for (const item of catalog) {
+        const code = String(item["Código"] || "").trim().toUpperCase()
+        const desc = String(item["Descrição"] || "").trim()
+        if (code && desc) catalogMap.set(code, desc)
+      }
+      hydrateFromRecords(res.data, catalogMap)
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : "Não foi possível carregar os recebimentos."
@@ -185,7 +218,12 @@ export function AgendaShell() {
           const nextRow: RecebimentoGridRow = {
             ...row,
             [field]: value,
-            ...(field === "codigo_produto" ? { descricao_produto: "" } : {}),
+            ...(field === "codigo_produto"
+              ? {
+                  descricao_produto:
+                    baseCodigosMap.get(value.trim().toUpperCase()) || "",
+                }
+              : {}),
           }
           return {
             ...nextRow,
@@ -195,7 +233,7 @@ export function AgendaShell() {
         })
       )
     },
-    []
+    [baseCodigosMap]
   )
 
   const handleSelectSku = useCallback(
@@ -276,15 +314,20 @@ export function AgendaShell() {
             }
           }
 
+          if (targetRow.codigo_produto.trim()) {
+            const matchedDesc = baseCodigosMap.get(targetRow.codigo_produto.trim().toUpperCase())
+            if (matchedDesc) targetRow.descricao_produto = matchedDesc
+          }
+
           targetRow.isTouched = targetRow.isNew ? isRowContentPresent(targetRow) : true
           targetRow.isDirty = targetRow.isNew ? targetRow.isDirty : true
           next[targetIdx] = targetRow
         }
 
-        return ensureLeadingBlankDraft(next)
+        return next
       })
     },
-    []
+    [baseCodigosMap]
   )
 
   const handleDiscardRow = useCallback((rowKey: string) => {
@@ -294,8 +337,7 @@ export function AgendaShell() {
       if (!target) return prev
 
       if (target.isNew) {
-        const remaining = prev.filter((r) => r.rowKey !== rowKey)
-        return ensureLeadingBlankDraft(remaining)
+        return prev.filter((r) => r.rowKey !== rowKey)
       }
 
       if (target.id !== null) {
@@ -347,7 +389,7 @@ export function AgendaShell() {
       }
     }
 
-    let resolvedDesc = row.descricao_produto.trim() || null
+    let resolvedDesc = baseCodigosMap.get(sku) || null
     if (!resolvedDesc) {
       const res = await searchBaseCodigos(sku, 5)
       const exact = res.data.find((it) => it["Código"].trim().toUpperCase() === sku)
@@ -400,9 +442,7 @@ export function AgendaShell() {
       const saved = await persistSingleRow(target)
       savedMapRef.current.set(saved.id, saved)
       setRows((prev) =>
-        ensureLeadingBlankDraft(
-          prev.map((r) => (r.rowKey === rowKey ? recordToGridRow(saved) : r))
-        )
+        prev.map((r) => (r.rowKey === rowKey ? recordToGridRow(saved) : r))
       )
       setFeedback({
         type: "success",
@@ -438,12 +478,10 @@ export function AgendaShell() {
       }
 
       setRows((prev) =>
-        ensureLeadingBlankDraft(
-          prev.map((r) => {
-            const saved = results.get(r.rowKey)
-            return saved ? recordToGridRow(saved) : r
-          })
-        )
+        prev.map((r) => {
+          const saved = results.get(r.rowKey)
+          return saved ? recordToGridRow(saved) : r
+        })
       )
 
       setFeedback({
@@ -469,7 +507,7 @@ export function AgendaShell() {
     try {
       await deleteRecebimento(id)
       savedMapRef.current.delete(id)
-      setRows((prev) => ensureLeadingBlankDraft(prev.filter((r) => r.id !== id)))
+      setRows((prev) => prev.filter((r) => r.id !== id))
       setFeedback({
         type: "success",
         message: "Recebimento removido.",
@@ -489,7 +527,7 @@ export function AgendaShell() {
       <GlobalAdminBar currentWorkspaceId="ws_g300" />
 
       <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md">
-        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+        <div className="w-[98%] max-w-none mx-auto h-16 flex items-center justify-between gap-6">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/g300"
@@ -534,7 +572,7 @@ export function AgendaShell() {
           </div>
         </div>
 
-        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 pb-3">
+        <div className="w-[98%] max-w-none mx-auto pb-3">
           <nav
             aria-label="Submódulos da Agenda"
             className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full scrollbar-none"
@@ -576,10 +614,12 @@ export function AgendaShell() {
         </div>
       </header>
 
-      <main className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-12">
+      <main className="w-[98%] max-w-none mx-auto py-5 pb-12">
         {activeSubTab === "recebimentos" && (
           <RecebimentosGrid
             rows={rows}
+            baseCodigosList={baseCodigosList}
+            baseCodigosMap={baseCodigosMap}
             loading={loading}
             loadError={loadError}
             savingAll={savingAll}
