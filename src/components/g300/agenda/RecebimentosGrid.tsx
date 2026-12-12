@@ -132,13 +132,19 @@ export function RecebimentosGrid({
 
   useEffect(() => {
     if (!focusRowKey) return
-    const el = dateInputRefs.current.get(focusRowKey)
-    if (el) {
-      el.focus()
-      el.select()
+    const raf = requestAnimationFrame(() => {
+      const el = dateInputRefs.current.get(focusRowKey)
+      if (el) {
+        el.scrollIntoView({ block: "nearest", inline: "nearest" })
+        el.focus()
+        el.select()
+      }
+    })
+    const clearTimer = setTimeout(() => setFocusRowKey(null), 80)
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(clearTimer)
     }
-    const clearTimer = setTimeout(() => setFocusRowKey(null), 50)
-    return () => clearTimeout(clearTimer)
   }, [focusRowKey, rows.length])
 
   useEffect(() => {
@@ -202,7 +208,7 @@ export function RecebimentosGrid({
     const q = searchQuery.trim().toLowerCase()
     if (!q) return rows
     return rows.filter((r) => {
-      if (r.isNew && !r.isTouched) return true
+      if (r.isNew) return true
       return (
         r.nota_fiscal.toLowerCase().includes(q) ||
         r.codigo_produto.toLowerCase().includes(q) ||
@@ -343,11 +349,12 @@ export function RecebimentosGrid({
         <div className="flex items-center flex-wrap gap-2 shrink-0">
           <button
             type="button"
+            disabled={loading || Boolean(loadError)}
             onClick={() => {
               const newKey = onAddRow()
               setFocusRowKey(newKey)
             }}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             <Plus size={14} />
             <span>Registro</span>

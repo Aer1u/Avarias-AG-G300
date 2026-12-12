@@ -96,6 +96,7 @@ export function AgendaShell() {
   const [rows, setRows] = useState<RecebimentoGridRow[]>([])
   const [baseCodigosList, setBaseCodigosList] = useState<BaseCodigoItem[]>([])
   const savedMapRef = useRef<Map<number, RecebimentoAgendaRecord>>(new Map())
+  const baseCodigosMapRef = useRef<Map<string, string>>(new Map())
 
   const baseCodigosMap = useMemo(() => {
     const map = new Map<string, string>()
@@ -106,6 +107,10 @@ export function AgendaShell() {
     }
     return map
   }, [baseCodigosList])
+
+  useEffect(() => {
+    baseCodigosMapRef.current = baseCodigosMap
+  }, [baseCodigosMap])
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -133,37 +138,67 @@ export function AgendaShell() {
       const map = new Map<number, RecebimentoAgendaRecord>()
       for (const rec of list) map.set(rec.id, rec)
       savedMapRef.current = map
-      const activeCatalog = catalogMap || baseCodigosMap
-      setRows(
-        list.map((rec) => {
-          const gridRow = recordToGridRow(rec)
-          const baseDesc = activeCatalog.get(gridRow.codigo_produto.trim().toUpperCase())
-          return baseDesc ? { ...gridRow, descricao_produto: baseDesc } : gridRow
-        })
-      )
+      const activeCatalog = catalogMap || baseCodigosMapRef.current
+      const hydrated = list.map((rec) => {
+        const gridRow = recordToGridRow(rec)
+        const baseDesc = activeCatalog.get(gridRow.codigo_produto.trim().toUpperCase())
+        return baseDesc ? { ...gridRow, descricao_produto: baseDesc } : gridRow
+      })
+      setRows((prev) => {
+        const unsavedDrafts = prev.filter((r) => r.isNew)
+        return unsavedDrafts.length > 0 ? [...unsavedDrafts, ...hydrated] : hydrated
+      })
     },
-    [baseCodigosMap]
+    []
   )
+
+  const enrichRowsWithCatalog = useCallback((catalogMap: Map<string, string>) => {
+    setRows((prev) => {
+      let changed = false
+      const next = prev.map((row) => {
+        const code = row.codigo_produto.trim().toUpperCase()
+        if (!code) return row
+        const matched = catalogMap.get(code)
+        if (matched && matched !== row.descricao_produto) {
+          changed = true
+          return { ...row, descricao_produto: matched }
+        }
+        return row
+      })
+      return changed ? next : prev
+    })
+  }, [])
 
   useEffect(() => {
     let active = true
-    ;(async () => {
-      try {
-        const [{ data: sessionData }, res, catalog] = await Promise.all([
-          supabase.auth.getSession(),
-          listRecebimentos(),
-          fetchAllBaseCodigos(),
-        ])
+
+    supabase.auth
+      .getSession()
+      .then(({ data: sessionData }) => {
+        if (active) setUserEmail(sessionData.session?.user?.email ?? null)
+      })
+      .catch(() => {})
+
+    fetchAllBaseCodigos()
+      .then((catalog) => {
         if (!active) return
-        setUserEmail(sessionData.session?.user?.email ?? null)
-        setBaseCodigosList(catalog)
         const catalogMap = new Map<string, string>()
         for (const item of catalog) {
           const code = String(item["Código"] || "").trim().toUpperCase()
           const desc = String(item["Descrição"] || "").trim()
           if (code && desc) catalogMap.set(code, desc)
         }
-        hydrateFromRecords(res.data, catalogMap)
+        baseCodigosMapRef.current = catalogMap
+        setBaseCodigosList(catalog)
+        enrichRowsWithCatalog(catalogMap)
+      })
+      .catch(() => {})
+
+    ;(async () => {
+      try {
+        const res = await listRecebimentos()
+        if (!active) return
+        hydrateFromRecords(res.data)
         setLoadError(null)
       } catch (err) {
         if (!active) return
@@ -178,20 +213,21 @@ export function AgendaShell() {
     return () => {
       active = false
     }
-  }, [hydrateFromRecords])
+  }, [hydrateFromRecords, enrichRowsWithCatalog])
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
     try {
       const [res, catalog] = await Promise.all([listRecebimentos(), fetchAllBaseCodigos()])
-      setBaseCodigosList(catalog)
       const catalogMap = new Map<string, string>()
       for (const item of catalog) {
         const code = String(item["Código"] || "").trim().toUpperCase()
         const desc = String(item["Descrição"] || "").trim()
         if (code && desc) catalogMap.set(code, desc)
       }
+      baseCodigosMapRef.current = catalogMap
+      setBaseCodigosList(catalog)
       hydrateFromRecords(res.data, catalogMap)
     } catch (err) {
       setLoadError(
