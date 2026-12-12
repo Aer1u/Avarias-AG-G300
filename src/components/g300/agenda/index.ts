@@ -1,5 +1,3 @@
 export { AgendaShell } from "./AgendaShell"
-export { RecebimentoForm } from "./RecebimentoForm"
-export { RecebimentosTable } from "./RecebimentosTable"
-export { SqlSetupBanner } from "./SqlSetupBanner"
+export { RecebimentosGrid } from "./RecebimentosGrid"
 export * from "./types"

@@ -12,21 +12,28 @@ import {
   createRecebimento,
   updateRecebimento,
   deleteRecebimento,
+  type RecebimentoAgendaInput,
   type RecebimentoAgendaRecord,
-  type RecebimentosStorageMode,
 } from "@/lib/g300RecebimentosService"
 import {
   AGENDA_SUB_TABS,
   computeUnloadingDuration,
-  createEmptyRecebimentoForm,
-  fromLocalDateTimeInput,
-  recordToFormState,
+  createEmptyGridRow,
+  formatIsoDateToBr,
+  formatIsoDateTimeToBr,
+  maskDateBrInput,
+  maskDateTimeBrInput,
+  maskTimeInput,
+  parseBrDateTimeToIso,
+  parseBrDateToIso,
+  parseQuantityInput,
+  parseTimeInput,
+  recordToGridRow,
+  sanitizeQuantityInput,
   type AgendaSubTabId,
-  type RecebimentoFormState,
+  type RecebimentoGridRow,
 } from "./types"
-import { SqlSetupBanner } from "./SqlSetupBanner"
-import { RecebimentoForm } from "./RecebimentoForm"
-import { RecebimentosTable } from "./RecebimentosTable"
+import { RecebimentosGrid } from "./RecebimentosGrid"
 
 const THEME_EVENT = "g300-theme-change"
 
@@ -43,23 +50,61 @@ function getThemeSnapshot(): "light" | "dark" {
   return localStorage.getItem("g300_theme") === "light" ? "light" : "dark"
 }
 
+type EditableField =
+  | "data_efetiva_chegada"
+  | "data_hora_prevista"
+  | "nota_fiscal"
+  | "transportadora"
+  | "motorista"
+  | "placa_veiculo"
+  | "lacre"
+  | "codigo_produto"
+  | "descricao_produto"
+  | "quantidade_nota"
+  | "quantidade_fisica"
+  | "avarias"
+  | "horario_inicio_desova"
+  | "horario_fim_desova"
+
+function isRowContentPresent(row: RecebimentoGridRow): boolean {
+  return Boolean(
+    row.data_efetiva_chegada.trim() ||
+      row.data_hora_prevista.trim() ||
+      row.nota_fiscal.trim() ||
+      row.transportadora.trim() ||
+      row.motorista.trim() ||
+      row.placa_veiculo.trim() ||
+      row.lacre.trim() ||
+      row.codigo_produto.trim() ||
+      row.descricao_produto.trim() ||
+      row.quantidade_nota.trim() ||
+      row.quantidade_fisica.trim() ||
+      row.avarias.trim() ||
+      row.horario_inicio_desova.trim() ||
+      row.horario_fim_desova.trim()
+  )
+}
+
+function ensureLeadingBlankDraft(rows: RecebimentoGridRow[]): RecebimentoGridRow[] {
+  const hasBlankDraft = rows.some((r) => r.isNew && !r.isTouched)
+  if (hasBlankDraft) return rows
+  return [createEmptyGridRow(), ...rows]
+}
+
 export function AgendaShell() {
   const [activeSubTab, setActiveSubTab] = useState<AgendaSubTabId>("recebimentos")
   const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, () => "dark")
   const [userEmail, setUserEmail] = useState<string | null>(null)
 
-  const [records, setRecords] = useState<RecebimentoAgendaRecord[]>([])
-  const [storageMode, setStorageMode] = useState<RecebimentosStorageMode>("table")
+  const [rows, setRows] = useState<RecebimentoGridRow[]>(() => [createEmptyGridRow()])
+  const savedMapRef = useRef<Map<number, RecebimentoAgendaRecord>>(new Map())
+
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-
-  const [form, setForm] = useState<RecebimentoFormState>(() => createEmptyRecebimentoForm())
-  const [editingId, setEditingId] = useState<number | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [savingAll, setSavingAll] = useState(false)
+  const [savingRowKey, setSavingRowKey] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null)
-
-  const formSectionRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     if (theme === "dark") {
@@ -75,6 +120,13 @@ export function AgendaShell() {
     window.dispatchEvent(new Event(THEME_EVENT))
   }
 
+  const hydrateFromRecords = useCallback((list: RecebimentoAgendaRecord[]) => {
+    const map = new Map<number, RecebimentoAgendaRecord>()
+    for (const rec of list) map.set(rec.id, rec)
+    savedMapRef.current = map
+    setRows([createEmptyGridRow(), ...list.map(recordToGridRow)])
+  }, [])
+
   useEffect(() => {
     let active = true
     ;(async () => {
@@ -85,8 +137,7 @@ export function AgendaShell() {
         ])
         if (!active) return
         setUserEmail(sessionData.session?.user?.email ?? null)
-        setRecords(res.data)
-        setStorageMode(res.mode)
+        hydrateFromRecords(res.data)
         setLoadError(null)
       } catch (err) {
         if (!active) return
@@ -101,15 +152,14 @@ export function AgendaShell() {
     return () => {
       active = false
     }
-  }, [])
+  }, [hydrateFromRecords])
 
   const loadData = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
     try {
       const res = await listRecebimentos()
-      setRecords(res.data)
-      setStorageMode(res.mode)
+      hydrateFromRecords(res.data)
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : "Não foi possível carregar os recebimentos."
@@ -117,139 +167,313 @@ export function AgendaShell() {
     } finally {
       setLoading(false)
     }
+  }, [hydrateFromRecords])
+
+  const handleAddRow = useCallback((): string => {
+    const draft = createEmptyGridRow()
+    setRows((prev) => [draft, ...prev])
+    setFeedback(null)
+    return draft.rowKey
   }, [])
 
-  const handleFieldChange = useCallback(
-    (field: keyof RecebimentoFormState, value: string) => {
-      setForm((prev) => ({ ...prev, [field]: value }))
+  const handleUpdateCell = useCallback(
+    (rowKey: string, field: EditableField, value: string) => {
       setFeedback(null)
+      setRows((prev) =>
+        prev.map((row) => {
+          if (row.rowKey !== rowKey) return row
+          const nextRow: RecebimentoGridRow = {
+            ...row,
+            [field]: value,
+            ...(field === "codigo_produto" ? { descricao_produto: "" } : {}),
+          }
+          return {
+            ...nextRow,
+            isTouched: row.isNew ? isRowContentPresent(nextRow) : true,
+            isDirty: row.isNew ? row.isDirty : true,
+          }
+        })
+      )
     },
     []
   )
 
-  const handleChangeSkuInput = useCallback((codigo: string) => {
-    setForm((prev) => ({
-      ...prev,
-      codigo_produto: codigo,
-      descricao_produto: "",
-    }))
+  const handleSelectSku = useCallback(
+    (rowKey: string, codigo: string, descricao: string) => {
+      setRows((prev) =>
+        prev.map((row) => {
+          if (row.rowKey !== rowKey) return row
+          const nextRow: RecebimentoGridRow = {
+            ...row,
+            codigo_produto: codigo,
+            descricao_produto: descricao,
+          }
+          return {
+            ...nextRow,
+            isTouched: row.isNew ? isRowContentPresent(nextRow) : true,
+            isDirty: row.isNew ? row.isDirty : true,
+          }
+        })
+      )
+    },
+    []
+  )
+
+  const handlePasteBlock = useCallback(
+    (
+      startRowKey: string,
+      startColIdx: number,
+      matrix: string[][],
+      fieldOrder: EditableField[]
+    ) => {
+      setFeedback(null)
+      setRows((prev) => {
+        const next = [...prev]
+        const startRowIdx = next.findIndex((r) => r.rowKey === startRowKey)
+        if (startRowIdx === -1) return prev
+
+        for (let rOffset = 0; rOffset < matrix.length; rOffset++) {
+          const targetIdx = startRowIdx + rOffset
+          if (targetIdx >= next.length) {
+            next.push(createEmptyGridRow())
+          }
+          const targetRow = { ...next[targetIdx] }
+          const pasteCols = matrix[rOffset]
+
+          for (let cOffset = 0; cOffset < pasteCols.length; cOffset++) {
+            const targetField = fieldOrder[startColIdx + cOffset]
+            if (!targetField) continue
+            const rawCell = pasteCols[cOffset].trim()
+
+            if (targetField === "data_efetiva_chegada") {
+              targetRow.data_efetiva_chegada = rawCell.includes("-")
+                ? formatIsoDateToBr(rawCell)
+                : maskDateBrInput(rawCell)
+            } else if (targetField === "data_hora_prevista") {
+              targetRow.data_hora_prevista = rawCell.includes("-")
+                ? formatIsoDateTimeToBr(rawCell)
+                : maskDateTimeBrInput(rawCell)
+            } else if (
+              targetField === "horario_inicio_desova" ||
+              targetField === "horario_fim_desova"
+            ) {
+              targetRow[targetField] = maskTimeInput(rawCell)
+            } else if (
+              targetField === "quantidade_nota" ||
+              targetField === "quantidade_fisica" ||
+              targetField === "avarias"
+            ) {
+              targetRow[targetField] = sanitizeQuantityInput(rawCell)
+            } else if (
+              targetField === "codigo_produto" ||
+              targetField === "placa_veiculo" ||
+              targetField === "nota_fiscal" ||
+              targetField === "lacre"
+            ) {
+              targetRow[targetField] = rawCell.toUpperCase()
+            } else {
+              targetRow[targetField] = rawCell
+            }
+          }
+
+          targetRow.isTouched = targetRow.isNew ? isRowContentPresent(targetRow) : true
+          targetRow.isDirty = targetRow.isNew ? targetRow.isDirty : true
+          next[targetIdx] = targetRow
+        }
+
+        return ensureLeadingBlankDraft(next)
+      })
+    },
+    []
+  )
+
+  const handleDiscardRow = useCallback((rowKey: string) => {
     setFeedback(null)
+    setRows((prev) => {
+      const target = prev.find((r) => r.rowKey === rowKey)
+      if (!target) return prev
+
+      if (target.isNew) {
+        const remaining = prev.filter((r) => r.rowKey !== rowKey)
+        return ensureLeadingBlankDraft(remaining)
+      }
+
+      if (target.id !== null) {
+        const original = savedMapRef.current.get(target.id)
+        if (original) {
+          return prev.map((r) => (r.rowKey === rowKey ? recordToGridRow(original) : r))
+        }
+      }
+      return prev
+    })
   }, [])
 
-  const handleSelectSku = useCallback((codigo: string, descricao: string) => {
-    setForm((prev) => ({
-      ...prev,
-      codigo_produto: codigo,
-      descricao_produto: descricao,
-    }))
-  }, [])
-
-  const handleResetForm = useCallback(() => {
-    setForm(createEmptyRecebimentoForm())
-    setEditingId(null)
-  }, [])
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setFeedback(null)
-
-    const nf = form.nota_fiscal.trim()
-    const sku = form.codigo_produto.trim().toUpperCase()
+  const validateAndBuildInput = async (
+    row: RecebimentoGridRow
+  ): Promise<{ input: RecebimentoAgendaInput } | { error: string }> => {
+    const nf = row.nota_fiscal.trim().toUpperCase()
+    const sku = row.codigo_produto.trim().toUpperCase()
     if (!nf) {
-      setFeedback({ type: "error", message: "Informe a Nota Fiscal (NF)." })
-      return
+      return { error: "Informe a Nota Fiscal (NF) antes de salvar." }
     }
     if (!sku) {
-      setFeedback({ type: "error", message: "Informe o Código do produto." })
-      return
+      return { error: `NF ${nf}: informe o Código do produto.` }
     }
-    const dur = computeUnloadingDuration(form.horario_inicio_desova, form.horario_fim_desova)
+
+    const parsedChegada = parseBrDateToIso(row.data_efetiva_chegada)
+    if (!parsedChegada.valid) {
+      return { error: `NF ${nf}: data efetiva de chegada inválida (use dd/mm/aaaa).` }
+    }
+
+    const parsedPrevisto = parseBrDateTimeToIso(row.data_hora_prevista)
+    if (!parsedPrevisto.valid) {
+      return { error: `NF ${nf}: data e horário previstos inválidos (use dd/mm/aaaa hh:mm).` }
+    }
+
+    const parsedInicio = parseTimeInput(row.horario_inicio_desova)
+    if (!parsedInicio.valid) {
+      return { error: `NF ${nf}: horário de início da desova inválido (use hh:mm).` }
+    }
+
+    const parsedFim = parseTimeInput(row.horario_fim_desova)
+    if (!parsedFim.valid) {
+      return { error: `NF ${nf}: horário de fim da desova inválido (use hh:mm).` }
+    }
+
+    const dur = computeUnloadingDuration(row.horario_inicio_desova, row.horario_fim_desova)
     if (dur.invalid) {
-      setFeedback({
-        type: "error",
-        message: "O horário de fim da desova não pode ser anterior ao horário de início.",
-      })
-      return
-    }
-
-    const qtdNota = Number(form.quantidade_nota) || 0
-    const qtdFisica = Number(form.quantidade_fisica) || 0
-    const qtdAvarias = Number(form.avarias) || 0
-    if (qtdNota < 0 || qtdFisica < 0 || qtdAvarias < 0) {
-      setFeedback({ type: "error", message: "As quantidades não podem ser negativas." })
-      return
-    }
-
-    setSaving(true)
-    try {
-      let resolvedDesc = form.descricao_produto.trim() || null
-      if (!resolvedDesc) {
-        const res = await searchBaseCodigos(sku, 5)
-        const exact = res.data.find((it) => it["Código"].trim().toUpperCase() === sku)
-        if (exact) resolvedDesc = exact["Descrição"]
+      return {
+        error: `NF ${nf}: o horário de fim da desova não pode ser anterior ao horário de início.`,
       }
+    }
 
-      const payload = {
-        data_efetiva_chegada: form.data_efetiva_chegada || null,
-        data_hora_prevista: fromLocalDateTimeInput(form.data_hora_prevista),
+    let resolvedDesc = row.descricao_produto.trim() || null
+    if (!resolvedDesc) {
+      const res = await searchBaseCodigos(sku, 5)
+      const exact = res.data.find((it) => it["Código"].trim().toUpperCase() === sku)
+      if (exact) resolvedDesc = exact["Descrição"].trim()
+    }
+
+    return {
+      input: {
+        data_efetiva_chegada: parsedChegada.iso,
+        data_hora_prevista: parsedPrevisto.iso,
         nota_fiscal: nf,
-        transportadora: form.transportadora || null,
-        motorista: form.motorista || null,
-        placa_veiculo: form.placa_veiculo || null,
-        lacre: form.lacre || null,
+        transportadora: row.transportadora.trim() || null,
+        motorista: row.motorista.trim() || null,
+        placa_veiculo: row.placa_veiculo.trim() || null,
+        lacre: row.lacre.trim() || null,
         codigo_produto: sku,
         descricao_produto: resolvedDesc,
-        quantidade_nota: qtdNota,
-        quantidade_fisica: qtdFisica,
-        avarias: qtdAvarias,
-        horario_inicio_desova: form.horario_inicio_desova || null,
-        horario_fim_desova: form.horario_fim_desova || null,
+        quantidade_nota: parseQuantityInput(row.quantidade_nota),
+        quantidade_fisica: parseQuantityInput(row.quantidade_fisica),
+        avarias: parseQuantityInput(row.avarias),
+        horario_inicio_desova: parsedInicio.time,
+        horario_fim_desova: parsedFim.time,
         criado_por: userEmail,
-      }
+      },
+    }
+  }
 
-      if (editingId !== null) {
-        const { record, mode } = await updateRecebimento(editingId, payload)
-        setStorageMode(mode)
-        setRecords((prev) => prev.map((r) => (r.id === editingId ? record : r)))
-        setFeedback({
-          type: "success",
-          message: `Recebimento NF ${record.nota_fiscal} atualizado.`,
-        })
-      } else {
-        const { record, mode } = await createRecebimento(payload)
-        setStorageMode(mode)
-        setRecords((prev) => [record, ...prev])
-        setFeedback({
-          type: "success",
-          message: `Recebimento NF ${record.nota_fiscal} registrado.`,
-        })
-      }
+  const persistSingleRow = async (
+    row: RecebimentoGridRow
+  ): Promise<RecebimentoAgendaRecord> => {
+    const validated = await validateAndBuildInput(row)
+    if ("error" in validated) {
+      throw new Error(validated.error)
+    }
+    if (row.isNew || row.id === null) {
+      const { record } = await createRecebimento(validated.input)
+      return record
+    }
+    const { record } = await updateRecebimento(row.id, validated.input)
+    return record
+  }
 
-      handleResetForm()
+  const handleSaveRow = async (rowKey: string) => {
+    const target = rows.find((r) => r.rowKey === rowKey)
+    if (!target) return
+
+    setFeedback(null)
+    setSavingRowKey(rowKey)
+    try {
+      const saved = await persistSingleRow(target)
+      savedMapRef.current.set(saved.id, saved)
+      setRows((prev) =>
+        ensureLeadingBlankDraft(
+          prev.map((r) => (r.rowKey === rowKey ? recordToGridRow(saved) : r))
+        )
+      )
+      setFeedback({
+        type: "success",
+        message: target.isNew
+          ? `Recebimento NF ${saved.nota_fiscal} registrado.`
+          : `Recebimento NF ${saved.nota_fiscal} atualizado.`,
+      })
     } catch (err) {
       setFeedback({
         type: "error",
-        message: err instanceof Error ? err.message : "Erro ao salvar recebimento.",
+        message: err instanceof Error ? err.message : "Erro ao salvar linha.",
       })
     } finally {
-      setSaving(false)
+      setSavingRowKey(null)
     }
   }
 
-  const handleStartEdit = (rec: RecebimentoAgendaRecord) => {
-    setEditingId(rec.id)
-    setForm(recordToFormState(rec))
+  const handleSaveAll = async () => {
+    const pending = rows.filter(
+      (r) => (r.isNew && r.isTouched) || (!r.isNew && r.isDirty)
+    )
+    if (pending.length === 0) return
+
     setFeedback(null)
-    formSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    setSavingAll(true)
+
+    try {
+      const results = new Map<string, RecebimentoAgendaRecord>()
+      for (const row of pending) {
+        const saved = await persistSingleRow(row)
+        results.set(row.rowKey, saved)
+        savedMapRef.current.set(saved.id, saved)
+      }
+
+      setRows((prev) =>
+        ensureLeadingBlankDraft(
+          prev.map((r) => {
+            const saved = results.get(r.rowKey)
+            return saved ? recordToGridRow(saved) : r
+          })
+        )
+      )
+
+      setFeedback({
+        type: "success",
+        message:
+          pending.length === 1
+            ? "1 recebimento salvo com sucesso."
+            : `${pending.length} recebimentos salvos com sucesso.`,
+      })
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "Erro ao salvar alterações.",
+      })
+    } finally {
+      setSavingAll(false)
+    }
   }
 
-  const handleDelete = async (id: number) => {
+  const handleDeleteSavedRow = async (id: number) => {
     setDeletingId(id)
+    setFeedback(null)
     try {
-      const { mode } = await deleteRecebimento(id)
-      setStorageMode(mode)
-      setRecords((prev) => prev.filter((r) => r.id !== id))
-      if (editingId === id) handleResetForm()
+      await deleteRecebimento(id)
+      savedMapRef.current.delete(id)
+      setRows((prev) => ensureLeadingBlankDraft(prev.filter((r) => r.id !== id)))
+      setFeedback({
+        type: "success",
+        message: "Recebimento removido.",
+      })
     } catch (err) {
       setFeedback({
         type: "error",
@@ -264,12 +488,12 @@ export function AgendaShell() {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <GlobalAdminBar currentWorkspaceId="ws_g300" />
 
-      <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800/80 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md">
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
           <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/g300"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <ChevronLeft size={14} />
               <span>G300</span>
@@ -279,8 +503,8 @@ export function AgendaShell() {
                 <CalendarDays size={16} />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span>Módulo G300</span>
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                  <span>G300</span>
                   <span aria-hidden="true">/</span>
                   <span>Agenda</span>
                 </div>
@@ -294,10 +518,10 @@ export function AgendaShell() {
           <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-500/20 bg-emerald-50/70 dark:bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100/70 dark:hover:bg-emerald-500/20 transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               <Repeat2 size={14} />
-              <span>Módulos</span>
+              <span>Trocar Módulo</span>
             </Link>
             <button
               type="button"
@@ -310,7 +534,7 @@ export function AgendaShell() {
           </div>
         </div>
 
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pb-3">
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 pb-3">
           <nav
             aria-label="Submódulos da Agenda"
             className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-w-full scrollbar-none"
@@ -332,7 +556,7 @@ export function AgendaShell() {
                   className={cn(
                     "flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors",
                     isActive
-                      ? "bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-sm border border-slate-200/80 dark:border-slate-700"
+                      ? "bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-xs border border-slate-200/80 dark:border-slate-700"
                       : tab.enabled
                       ? "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                       : "text-slate-400 dark:text-slate-600 cursor-not-allowed"
@@ -352,35 +576,27 @@ export function AgendaShell() {
         </div>
       </header>
 
-      <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 pb-12">
-        {storageMode === "buffer" && <SqlSetupBanner onVerifyTable={() => void loadData()} />}
-
+      <main className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-12">
         {activeSubTab === "recebimentos" && (
-          <div className="space-y-8">
-            <RecebimentoForm
-              form={form}
-              editingId={editingId}
-              saving={saving}
-              feedback={feedback}
-              formSectionRef={formSectionRef}
-              onChangeField={handleFieldChange}
-              onChangeSkuInput={handleChangeSkuInput}
-              onSelectSku={handleSelectSku}
-              onDismissFeedback={() => setFeedback(null)}
-              onReset={handleResetForm}
-              onSubmit={(e) => void handleSubmit(e)}
-            />
-
-            <RecebimentosTable
-              records={records}
-              loading={loading}
-              loadError={loadError}
-              deletingId={deletingId}
-              onRefresh={() => void loadData()}
-              onEdit={handleStartEdit}
-              onDelete={(id) => void handleDelete(id)}
-            />
-          </div>
+          <RecebimentosGrid
+            rows={rows}
+            loading={loading}
+            loadError={loadError}
+            savingAll={savingAll}
+            savingRowKey={savingRowKey}
+            deletingId={deletingId}
+            feedback={feedback}
+            onDismissFeedback={() => setFeedback(null)}
+            onRefresh={() => void loadData()}
+            onAddRow={handleAddRow}
+            onUpdateCell={handleUpdateCell}
+            onSelectSku={handleSelectSku}
+            onPasteBlock={handlePasteBlock}
+            onSaveRow={(rowKey) => void handleSaveRow(rowKey)}
+            onSaveAll={() => void handleSaveAll()}
+            onDiscardRow={handleDiscardRow}
+            onDeleteSavedRow={(id) => void handleDeleteSavedRow(id)}
+          />
         )}
       </main>
     </div>

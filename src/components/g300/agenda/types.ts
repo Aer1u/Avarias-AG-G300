@@ -30,9 +30,14 @@ export const AGENDA_SUB_TABS: AgendaSubTabDef[] = [
   { id: "relatorios", label: "Relatórios", icon: FileSpreadsheet, enabled: false },
 ]
 
-export interface RecebimentoFormState {
-  data_efetiva_chegada: string
-  data_hora_prevista: string
+export interface RecebimentoGridRow {
+  rowKey: string
+  id: number | null
+  isNew: boolean
+  isDirty: boolean
+  isTouched: boolean
+  data_efetiva_chegada: string // DD/MM/AAAA
+  data_hora_prevista: string // DD/MM/AAAA HH:MM
   nota_fiscal: string
   transportadora: string
   motorista: string
@@ -43,21 +48,28 @@ export interface RecebimentoFormState {
   quantidade_nota: string
   quantidade_fisica: string
   avarias: string
-  horario_inicio_desova: string
-  horario_fim_desova: string
+  horario_inicio_desova: string // HH:MM
+  horario_fim_desova: string // HH:MM
 }
 
-export function getTodayDateStr(): string {
+let draftCounter = 1
+
+export function getTodayBrDateStr(): string {
   const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, "0")
   const d = String(now.getDate()).padStart(2, "0")
-  return `${y}-${m}-${d}`
+  const m = String(now.getMonth() + 1).padStart(2, "0")
+  const y = now.getFullYear()
+  return `${d}/${m}/${y}`
 }
 
-export function createEmptyRecebimentoForm(): RecebimentoFormState {
+export function createEmptyGridRow(prefillToday = false): RecebimentoGridRow {
   return {
-    data_efetiva_chegada: getTodayDateStr(),
+    rowKey: `draft-${Date.now()}-${draftCounter++}`,
+    id: null,
+    isNew: true,
+    isDirty: false,
+    isTouched: false,
+    data_efetiva_chegada: prefillToday ? getTodayBrDateStr() : "",
     data_hora_prevista: "",
     nota_fiscal: "",
     transportadora: "",
@@ -68,62 +80,23 @@ export function createEmptyRecebimentoForm(): RecebimentoFormState {
     descricao_produto: "",
     quantidade_nota: "",
     quantidade_fisica: "",
-    avarias: "0",
+    avarias: "",
     horario_inicio_desova: "",
     horario_fim_desova: "",
   }
 }
 
-export function toLocalDateTimeInput(isoStr: string | null): string {
+export function formatIsoDateToBr(isoDate: string | null): string {
+  if (!isoDate) return ""
+  const match = String(isoDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) return ""
+  return `${match[3]}/${match[2]}/${match[1]}`
+}
+
+export function formatIsoDateTimeToBr(isoStr: string | null): string {
   if (!isoStr) return ""
   const dt = new Date(isoStr)
   if (Number.isNaN(dt.getTime())) return ""
-  const y = dt.getFullYear()
-  const m = String(dt.getMonth() + 1).padStart(2, "0")
-  const d = String(dt.getDate()).padStart(2, "0")
-  const hh = String(dt.getHours()).padStart(2, "0")
-  const mm = String(dt.getMinutes()).padStart(2, "0")
-  return `${y}-${m}-${d}T${hh}:${mm}`
-}
-
-export function fromLocalDateTimeInput(localStr: string): string | null {
-  const trimmed = localStr.trim()
-  if (!trimmed) return null
-  const dt = new Date(trimmed)
-  if (Number.isNaN(dt.getTime())) return null
-  return dt.toISOString()
-}
-
-export function recordToFormState(rec: RecebimentoAgendaRecord): RecebimentoFormState {
-  return {
-    data_efetiva_chegada: rec.data_efetiva_chegada || "",
-    data_hora_prevista: toLocalDateTimeInput(rec.data_hora_prevista),
-    nota_fiscal: rec.nota_fiscal || "",
-    transportadora: rec.transportadora || "",
-    motorista: rec.motorista || "",
-    placa_veiculo: rec.placa_veiculo || "",
-    lacre: rec.lacre || "",
-    codigo_produto: rec.codigo_produto || "",
-    descricao_produto: rec.descricao_produto || "",
-    quantidade_nota: String(rec.quantidade_nota ?? ""),
-    quantidade_fisica: String(rec.quantidade_fisica ?? ""),
-    avarias: String(rec.avarias ?? 0),
-    horario_inicio_desova: rec.horario_inicio_desova ? rec.horario_inicio_desova.slice(0, 5) : "",
-    horario_fim_desova: rec.horario_fim_desova ? rec.horario_fim_desova.slice(0, 5) : "",
-  }
-}
-
-export function formatDisplayDate(dateStr: string | null): string {
-  if (!dateStr) return "—"
-  const [y, m, d] = dateStr.slice(0, 10).split("-")
-  if (!y || !m || !d) return dateStr
-  return `${d}/${m}/${y}`
-}
-
-export function formatDisplayDateTime(isoStr: string | null): string {
-  if (!isoStr) return "—"
-  const dt = new Date(isoStr)
-  if (Number.isNaN(dt.getTime())) return "—"
   const d = String(dt.getDate()).padStart(2, "0")
   const m = String(dt.getMonth() + 1).padStart(2, "0")
   const y = dt.getFullYear()
@@ -132,9 +105,148 @@ export function formatDisplayDateTime(isoStr: string | null): string {
   return `${d}/${m}/${y} ${hh}:${mm}`
 }
 
-export function formatDisplayTime(timeStr: string | null): string {
-  if (!timeStr) return "—"
-  return timeStr.slice(0, 5)
+export function formatQuantityForInput(val: number | null | undefined): string {
+  if (val === null || val === undefined) return ""
+  const num = Number(val)
+  if (Number.isNaN(num)) return ""
+  return String(num).replace(".", ",")
+}
+
+export function recordToGridRow(rec: RecebimentoAgendaRecord): RecebimentoGridRow {
+  return {
+    rowKey: `saved-${rec.id}`,
+    id: rec.id,
+    isNew: false,
+    isDirty: false,
+    isTouched: true,
+    data_efetiva_chegada: formatIsoDateToBr(rec.data_efetiva_chegada),
+    data_hora_prevista: formatIsoDateTimeToBr(rec.data_hora_prevista),
+    nota_fiscal: rec.nota_fiscal || "",
+    transportadora: rec.transportadora || "",
+    motorista: rec.motorista || "",
+    placa_veiculo: rec.placa_veiculo || "",
+    lacre: rec.lacre || "",
+    codigo_produto: rec.codigo_produto || "",
+    descricao_produto: rec.descricao_produto || "",
+    quantidade_nota: formatQuantityForInput(rec.quantidade_nota),
+    quantidade_fisica: formatQuantityForInput(rec.quantidade_fisica),
+    avarias: formatQuantityForInput(rec.avarias),
+    horario_inicio_desova: rec.horario_inicio_desova ? rec.horario_inicio_desova.slice(0, 5) : "",
+    horario_fim_desova: rec.horario_fim_desova ? rec.horario_fim_desova.slice(0, 5) : "",
+  }
+}
+
+export function maskDateBrInput(raw: string): string {
+  const trimmed = raw.trim()
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`
+  }
+  const digits = raw.replace(/\D/g, "").slice(0, 8)
+  if (digits.length <= 2) return digits
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+}
+
+export function maskDateTimeBrInput(raw: string): string {
+  const trimmed = raw.trim()
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]} ${isoMatch[4]}:${isoMatch[5]}`
+  }
+  const digits = raw.replace(/\D/g, "").slice(0, 12)
+  if (digits.length <= 2) return digits
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`
+  if (digits.length <= 8) return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+  if (digits.length <= 10) {
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)} ${digits.slice(8)}`
+  }
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)} ${digits.slice(8, 10)}:${digits.slice(10)}`
+}
+
+export function maskTimeInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 4)
+  if (digits.length <= 2) return digits
+  return `${digits.slice(0, 2)}:${digits.slice(2)}`
+}
+
+export function sanitizeQuantityInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d.,]/g, "")
+  const firstSep = cleaned.search(/[.,]/)
+  if (firstSep === -1) return cleaned
+  const head = cleaned.slice(0, firstSep)
+  const sep = cleaned[firstSep]
+  const tail = cleaned.slice(firstSep + 1).replace(/[.,]/g, "")
+  return `${head}${sep}${tail.slice(0, 3)}`
+}
+
+export function parseQuantityInput(raw: string): number {
+  const trimmed = raw.trim()
+  if (!trimmed) return 0
+  const normalized = trimmed.includes(",")
+    ? trimmed.replace(/\./g, "").replace(",", ".")
+    : trimmed
+  const num = Number(normalized)
+  return Number.isFinite(num) && num >= 0 ? num : 0
+}
+
+function isValidCalendarDate(day: number, month: number, year: number): boolean {
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false
+  }
+  const dt = new Date(year, month - 1, day)
+  return (
+    dt.getFullYear() === year &&
+    dt.getMonth() === month - 1 &&
+    dt.getDate() === day
+  )
+}
+
+export function parseBrDateToIso(br: string): { iso: string | null; valid: boolean } {
+  const trimmed = br.trim()
+  if (!trimmed) return { iso: null, valid: true }
+  const match = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
+  if (!match) return { iso: null, valid: false }
+  const day = Number(match[1])
+  const month = Number(match[2])
+  const year = Number(match[3])
+  if (!isValidCalendarDate(day, month, year)) {
+    return { iso: null, valid: false }
+  }
+  return {
+    iso: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    valid: true,
+  }
+}
+
+export function parseBrDateTimeToIso(br: string): { iso: string | null; valid: boolean } {
+  const trimmed = br.trim()
+  if (!trimmed) return { iso: null, valid: true }
+  const match = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/)
+  if (!match) return { iso: null, valid: false }
+  const day = Number(match[1])
+  const month = Number(match[2])
+  const year = Number(match[3])
+  const hh = Number(match[4])
+  const mm = Number(match[5])
+  if (!isValidCalendarDate(day, month, year) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return { iso: null, valid: false }
+  }
+  const dt = new Date(year, month - 1, day, hh, mm, 0, 0)
+  return { iso: dt.toISOString(), valid: true }
+}
+
+export function parseTimeInput(val: string): { time: string | null; valid: boolean } {
+  const trimmed = val.trim()
+  if (!trimmed) return { time: null, valid: true }
+  const match = trimmed.match(/^(\d{2}):(\d{2})$/)
+  if (!match) return { time: null, valid: false }
+  const hh = Number(match[1])
+  const mm = Number(match[2])
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return { time: null, valid: false }
+  }
+  return { time: `${match[1]}:${match[2]}`, valid: true }
 }
 
 export function computeUnloadingDuration(
@@ -142,14 +254,16 @@ export function computeUnloadingDuration(
   end: string | null
 ): { label: string; invalid: boolean } {
   if (!start || !end) return { label: "—", invalid: false }
-  const [sh, sm] = start.split(":").map(Number)
-  const [eh, em] = end.split(":").map(Number)
-  if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) {
+  const parsedStart = parseTimeInput(start)
+  const parsedEnd = parseTimeInput(end)
+  if (!parsedStart.valid || !parsedEnd.valid || !parsedStart.time || !parsedEnd.time) {
     return { label: "—", invalid: false }
   }
+  const [sh, sm] = parsedStart.time.split(":").map(Number)
+  const [eh, em] = parsedEnd.time.split(":").map(Number)
   const diff = eh * 60 + em - (sh * 60 + sm)
   if (diff < 0) {
-    return { label: "Fim anterior ao início", invalid: true }
+    return { label: "Inválido", invalid: true }
   }
   const hours = Math.floor(diff / 60)
   const mins = diff % 60
